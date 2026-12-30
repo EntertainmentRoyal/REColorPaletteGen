@@ -1,7 +1,0 @@
-namespace recolorpalettegen
-
-pub fn main() needs { std.sys.Stdio, std.sys.Clock  } fails { std.sys.IoError } {
-    initialize()?
-    welcome()?
-    // shutdown()?
-}

@@ -1,0 +1,144 @@
+namespace recolorpalettegen
+
+priv struct Vec { x:f64, y:f64, z:f64 }
+priv fn xyz(x:f64,y:f64,z:f64) -> Vec { Vec {x:x,y:y,z:z} }
+priv fn read3(a:[f64],i:u64) -> Vec { xyz(a[i],a[i+1],a[i+2]) }
+priv fn sum(a:Vec,b:Vec) -> Vec { xyz(a.x+b.x,a.y+b.y,a.z+b.z) }
+priv fn mul(a:Vec,v:f64) -> Vec { xyz(a.x*v,a.y*v,a.z*v) }
+priv fn sub(a:Vec,b:Vec) -> Vec { xyz(a.x-b.x,a.y-b.y,a.z-b.z) }
+priv fn dot(a:Vec,b:Vec) -> f64 { a.x*b.x+a.y*b.y+a.z*b.z }
+priv fn unit(a:Vec) -> Vec {
+    let d=dot(a,a)
+    if d<0.000000001 { return xyz(0.0,0.0,0.0) }
+    mul(a,1.0/std.f64.sqrt(d))
+}
+priv fn smaller(a:f64,b:f64) -> f64 { if a<b { a } else { b } }
+priv fn larger(a:f64,b:f64) -> f64 { if a>b { a } else { b } }
+priv fn bound(x:f64,n:u64) -> u64 { smaller(larger(0.0,x),n.to_f64()).to_u64() }
+priv struct Point { x:f64,y:f64,inv:f64 }
+priv fn project(p:Vec, cam:[f64]) -> Point {
+    let v=sub(p,read3(cam,0))
+    let d=dot(v,read3(cam,9))
+    if d<0.009 { return Point{x:0.0,y:0.0,inv:0.0} }
+    Point{x:cam[12]+cam[14]*dot(v,read3(cam,3))/d,
+          y:cam[13]-cam[14]*dot(v,read3(cam,6))/d,inv:1.0/d}
+}
+
+// Triangles contain three world XYZ + UV corners and one face normal.
+// Visibility is resolved before material evaluation to avoid shading overdraw.
+@export("raster")
+pub fn raster(tri:[f64],cam:[f64],mut depth:[f32],mut ids:[u32],mut weights:[f32],w:u64,h:u64) {
+    if cam.len()<15 || w==0 || h==0 || w>16384 || h>16384 { return }
+    if depth.len()<w*h || ids.len()<w*h || weights.len()<w*h*2 { return }
+    for t in 0..(tri.len()/18) {
+        let k=t*18
+        let a=project(read3(tri,k),cam)
+        let b=project(read3(tri,k+5),cam)
+        let c=project(read3(tri,k+10),cam)
+        if a.inv*b.inv*c.inv==0.0 { continue }
+        let ex=b.x-a.x
+        let ey=b.y-a.y
+        let fx=c.x-a.x
+        let fy=c.y-a.y
+        let det=ex*fy-ey*fx
+        if det<0.000001 && det> -0.000001 { continue }
+        let x0=bound(smaller(a.x,smaller(b.x,c.x)),w)
+        let x1=bound(larger(a.x,larger(b.x,c.x))+1.0,w)
+        let y0=bound(smaller(a.y,smaller(b.y,c.y)),h)
+        let y1=bound(larger(a.y,larger(b.y,c.y))+1.0,h)
+        for y in y0..y1 {
+            let dy=y.to_f64()+0.5-a.y
+            for x in x0..x1 {
+                let dx=x.to_f64()+0.5-a.x
+                let u=(dx*fy-dy*fx)/det
+                let v=(dy*ex-dx*ey)/det
+                if u<0.0 || v<0.0 || u+v>1.00000001 { continue }
+                let inv=(1.0-u-v)*a.inv+u*b.inv+v*c.inv
+                let i=y*w+x
+                if inv<=depth[i].to_f64() { continue }
+                depth[i]=inv.to_f32()
+                ids[i]=(t+1).to_u32()
+                weights[i*2]=(u*b.inv/inv).to_f32()
+                weights[i*2+1]=(v*c.inv/inv).to_f32()
+            }
+        }
+    }
+}
+
+priv fn sky(n:Vec,cam:[f64],hdr:[f32]) -> Vec {
+    let w=cam[15].to_u64()
+    let h=cam[16].to_u64()
+    if w==0 || h==0 { return mul(xyz(0.15,0.18,0.23),(1.1+0.85*n.y)*cam[18]) }
+    let angle=std.f64.atan2(n.x,n.z)/6.28318530718+2.5+cam[17]/360.0
+    let x=(angle*w.to_f64()).to_u64()%w
+    let y=bound(std.f64.acos(larger(-1.0,smaller(n.y,1.0)))*h.to_f64()/3.14159265359,h-1)
+    let i=(y*w+x)*3
+    mul(xyz(hdr[i].to_f64(),hdr[i+1].to_f64(),hdr[i+2].to_f64()),cam[18])
+}
+priv fn tone(x:f64,gain:f64) -> u8 {
+    let v=larger(0.0,x*gain)
+    (255.0*std.f64.sqrt(v/(1.0+v))+0.5).to_u8()
+}
+priv fn channel(base:u8,d:f64,s:f64,metal:f64,glow:f64,gain:f64) -> u8 {
+    let b=base.to_f64()/255.0
+    tone(b*b*(d*(1.0-metal)+glow*2.0)+s*(0.04*(1.0-metal)+metal*b*b),gain)
+}
+
+// Light records: kind, world position, direction toward source, radiance,
+// range, inner and outer cosine, source radius, diffuse and specular factors.
+@export("shade")
+pub fn shade(tri:[f64],cam:[f64],lamps:[f64],hdr:[f32],ids:[u32],weights:[f32],base:[u8],mask:[u8],mut pixels:[u8],tw:u64,th:u64) {
+    if cam.len()<21 || tw==0 || th==0 || weights.len()<ids.len()*2 || pixels.len()<ids.len()*4 { return }
+    for i in 0..ids.len() {
+        if ids[i]==0 { continue }
+        let k=(ids[i].to_u64()-1)*18
+        let b=weights[i*2].to_f64()
+        let c=weights[i*2+1].to_f64()
+        let a=1.0-b-c
+        let p=sum(mul(read3(tri,k),a),sum(mul(read3(tri,k+5),b),mul(read3(tri,k+10),c)))
+        let view=unit(sub(read3(cam,0),p))
+        let n=read3(tri,k+15)
+        if cam[20]>0.0 { n=unit(p) }
+        if dot(n,view)<0.0 { n=mul(n,-1.0) }
+        let x=bound((tri[k+3]*a+tri[k+8]*b+tri[k+13]*c)*tw.to_f64(),tw-1)
+        let y=bound((tri[k+4]*a+tri[k+9]*b+tri[k+14]*c)*th.to_f64(),th-1)
+        let j=(y*tw+x)*4
+        let metal=mask[j].to_f64()/255.0
+        let rough=mask[j+1].to_f64()/255.0
+        let glow=mask[j+2].to_f64()/255.0
+        let diffuse=sky(n,cam,hdr)
+        let spec=mul(sky(sub(mul(n,2.0*dot(n,view)),view),cam,hdr),1.0-0.85*rough)
+        for m in 0..(lamps.len()/16) {
+            let o=m*16
+            let axis=read3(lamps,o+4)
+            let l=axis
+            let power=1.0
+            let radius=lamps[o+13]
+            if lamps[o]>0.0 {
+                let delta=sub(read3(lamps,o+1),p)
+                let d2=dot(delta,delta)
+                let range=lamps[o+10]
+                if d2>=range*range { continue }
+                l=unit(delta)
+                let edge=1.0-d2/(range*range)
+                power=12.0*edge*edge/(0.01+d2+radius*radius)
+                radius=radius/std.f64.sqrt(d2+0.01)
+                if lamps[o]==2.0 {
+                    let t=sat((dot(l,axis)-lamps[o+12])/larger(0.00001,lamps[o+11]-lamps[o+12]))
+                    power=power*t*t*(3.0-2.0*t)
+                }
+            }
+            let facing=power*sat(dot(n,l))
+            if facing<=0.0 { continue }
+            let smooth=1.0-sat(rough+radius*0.3)
+            let shine=std.f64.pow(sat(dot(n,unit(sum(l,view)))),4.0+180.0*smooth*smooth*smooth)
+            let energy=mul(read3(lamps,o+7),facing)
+            diffuse=sum(diffuse,mul(energy,lamps[o+14]))
+            spec=sum(spec,mul(energy,shine*(1.2-rough)*4.0*lamps[o+15]))
+        }
+        pixels[i*4]=channel(base[j],diffuse.x,spec.x,metal,glow,cam[19])
+        pixels[i*4+1]=channel(base[j+1],diffuse.y,spec.y,metal,glow,cam[19])
+        pixels[i*4+2]=channel(base[j+2],diffuse.z,spec.z,metal,glow,cam[19])
+        pixels[i*4+3]=base[j+3]
+    }
+}

@@ -1,5 +1,6 @@
 Package {
     name: "recolorpalettegen"
-    version: "0.1.0"
+    version: "0.6.0"
     entry: "recolorpalettegen.main"
+    ffi: Ffi { symbols: ["paint", "adjust", "random01", "quad_edit", "atlas_run", "@indirect", "raster", "shade", "route_maps", "knife_event", "project_uv"] }
 }

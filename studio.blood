@@ -1,0 +1,84 @@
+namespace recolorpalettegen
+extern service Native {
+    @indirect fn call(fp: u64, op: u32) -> u32
+}
+
+// Blood owns the studio loop. The native port supplies platform events,
+// file dialogs and drawing primitives via synchronous, non-retained calls.
+@export("atlas_run")
+pub fn main(port: u64) -> u32 {
+    provide { std.Unsafe } {
+        provide { Native } {
+            let result = Native.call(port,3)
+            if result != 0 { return result }
+            while Native.call(port,0) != 0 {
+                let workspace = Native.call(port,1)
+                Native.call(port,10+workspace)
+                Native.call(port,20+workspace)
+                Native.call(port,30+workspace)
+                Native.call(port,2)
+            }
+            return Native.call(port,4)
+        }
+    }
+}
+
+// Map sources per pixel: base, material, AO, height, normal and custom RGBA.
+@export("route_maps")
+pub fn route_maps(src:[u8],route:[u8],mut dest:[u8]) {
+    if route.len()<8 || dest.len()/4>src.len()/24 { return }
+    for i in 0..(dest.len()/4) {
+        let p=i*24
+        for j in 0..4 {
+            let selector=route[j].to_u64()
+            let value:u8=0
+            if selector<4 { value=src[p+selector] }
+            else if selector==4 { value=src[p+5] }
+            else if selector==5 { value=src[p+4] }
+            else if selector==6 { value=src[p+6] }
+            else if selector==7 { value=255-src[p+5] }
+            else if selector==8 { value=src[p+8] }
+            else if selector==9 { value=src[p+12] }
+            else if selector<13 { value=src[p+selector+6] }
+            else if selector==14 { value=255 }
+            else if selector==15 {
+                value=((54*src[p].to_u32()+183*src[p+1].to_u32()+19*src[p+2].to_u32())/256).to_u8()
+            } else if selector>=16 && selector<19 {
+                value=(src[p+selector-16].to_u32()*src[p+6].to_u32()/255).to_u8()
+            } else if selector>=19 && selector<23 { value=src[p+selector+1] }
+            dest[i*4+j]=if route[j+4]!=0 {255-value} else {value}
+        }
+    }
+}
+
+// A knife trail consists of XY points and a break flag per point.
+// 1 add, 2 undo, 3 stop chain, 4 close, 5 cancel.
+@export("knife_event")
+pub fn knife_event(mut trail:[f64],count:u32,op:u32,x:f64,y:f64) -> u32 {
+    let n=count.to_u64()
+    if n>trail.len()/3 || op==5 { return 0 }
+    if op==2 && n>0 { return count-1 }
+    if op==3 && n>0 { trail[n*3-1]=1.0 }
+    if n>=trail.len()/3 { return count }
+    if op==4 && n>=3 {
+        let first=n-1
+        while first>0 && trail[first*3-1]==0.0 { first-=1 }
+        if n-first<3 { return count }
+        trail[n*3]=trail[first*3]
+        trail[n*3+1]=trail[first*3+1]
+        trail[n*3+2]=1.0
+        return count+1
+    }
+    if op==1 {
+        if n>0 && trail[n*3-1]==0.0 {
+            let dx=trail[n*3-3]-x
+            let dy=trail[n*3-2]-y
+            if dx*dx+dy*dy<1.0 { return count }
+        }
+        trail[n*3]=x
+        trail[n*3+1]=y
+        trail[n*3+2]=0.0
+        return count+1
+    }
+    count
+}

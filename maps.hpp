@@ -1,0 +1,336 @@
+#pragma once
+bool rendering = false, packing = false;
+Texture specialTex;
+vector<unsigned char> readTexture(const string &name, int &w, int &h,
+                                  bool hdr) {
+  ifstream f(fs::u8path(name), ios::binary | ios::ate);
+  if (!f || f.tellg() <= 0 || f.tellg() > 512 * 1024 * 1024)
+    throw runtime_error("Invalid file or larger than 512 MB");
+  vector<unsigned char> bytes((size_t)f.tellg());
+  f.seekg(0);
+  f.read((char *)bytes.data(), bytes.size());
+  int c;
+  if (!f || !stbi_info_from_memory(bytes.data(), bytes.size(), &w, &h, &c) ||
+      int64_t(w) * h > 33554432 || w < 1 || h < 1 ||
+      hdr != bool(stbi_is_hdr_from_memory(bytes.data(), bytes.size())))
+    throw runtime_error("Check image format and size (32 MP maximum)");
+  return bytes;
+}
+struct InputMap {
+  int w = 0, h = 0;
+  Image data;
+  string name;
+  void load(string path) {
+    int x, y, c;
+    auto raw = readTexture(path, x, y, false);
+    auto p = stbi_load_from_memory(raw.data(), raw.size(), &x, &y, &c, 4);
+    if (!p)
+      throw runtime_error("Could not decode map");
+    data.resize(x * y);
+    memcpy(data.data(), p, data.size() * 4);
+    stbi_image_free(p);
+    w = x;
+    h = y;
+    name = fs::u8path(path).filename().u8string();
+  }
+  uint32_t sample(int x, int y, int W, int H, uint32_t fallback) const {
+    return data.empty() ? fallback
+                        : data[(int64_t(y) * h / H) * w + int64_t(x) * w / W];
+  }
+} inputs[4];
+const char *sources[] = {"Base R",     "Base G",     "Base B",     "Opacity",
+                         "Roughness",  "Metallic",   "Emission",   "Smoothness",
+                         "AO",         "Height",     "Normal R",   "Normal G",
+                         "Normal B",   "Black",      "White",      "Base luma",
+                         "Emissive R", "Emissive G", "Emissive B", "Custom R",
+                         "Custom G",   "Custom B",   "Custom A"};
+struct Output {
+  char name[64] = "";
+  int ch[4] = {};
+  bool inv[4] = {};
+  bool enabled = true;
+  int format = 0;
+  Output(string n = "Mask", int r = 8, int g = 4, int b = 5, int a = 14)
+      : ch{r, g, b, a} {
+    snprintf(name, sizeof name, "%s", n.c_str());
+  }
+  uint32_t pack(uint32_t base, uint32_t mask, int ao, int height,
+                uint32_t normal, uint32_t custom = 0) const {
+    uint32_t src[] = {base,   mask,  uint32_t(ao), uint32_t(height),
+                      normal, custom},
+             out = 0;
+    auto r = routing();
+    route_maps((Byte *)src, 24, r.data(), 8, (Byte *)&out, 4);
+    return out;
+  }
+  array<Byte, 8> routing() const {
+    array<Byte, 8> r;
+    for (int j = 0; j < 4; j++) {
+      r[j] = ch[j];
+      r[4 + j] = inv[j];
+    }
+    return r;
+  }
+};
+Image compose(const Output &o, const Image &base, const Image &mask, int w,
+              int h) {
+  Image result(w * h);
+  auto r = o.routing();
+  vector<uint32_t> line(6 * w);
+  for (int y = 0; y < h; y++) {
+    for (int x = 0; x < w; x++) {
+      auto p = &line[x * 6];
+      p[0] = base[x + y * w];
+      p[1] = mask[x + y * w];
+      p[2] = inputs[0].sample(x, y, w, h, 255);
+      p[3] = inputs[1].sample(x, y, w, h, 0);
+      p[4] = inputs[2].sample(x, y, w, h, rgba(128, 128, 255));
+      p[5] = inputs[3].sample(x, y, w, h, 0);
+    }
+    route_maps((Byte *)line.data(), w * 24, r.data(), 8,
+               (Byte *)(result.data() + y * w), w * 4);
+  }
+  return result;
+}
+vector<Output> outputs;
+int activeMap = 0, solo = 0;
+char prefixName[80] = "Royal", folder[1024] = "";
+bool replaceMaps = false;
+void presetMaps(int k) {
+  activeMap = solo = 0;
+  outputs = {{"BaseColor", 0, 1, 2, 3}};
+  if (k == 0)
+    outputs.emplace_back("ORM", 8, 4, 5);
+  if (k == 1)
+    outputs.emplace_back("MaskMap", 5, 8, 14, 7);
+  if (k == 2)
+    outputs.emplace_back("MetallicSmoothness", 5, 5, 5, 7);
+  if (k == 3)
+    outputs.insert(outputs.end(), {{"Roughness", 4, 4, 4},
+                                   {"Metallic", 5, 5, 5},
+                                   {"AO", 8, 8, 8},
+                                   {"Height", 9, 9, 9},
+                                   {"Opacity", 3, 3, 3}});
+  if (k == 4) {
+    outputs = {{"MREA", 5, 4, 6, 3}};
+    return;
+  }
+  outputs.insert(outputs.end(),
+                 {{"Normal", 10, 11, 12}, {"Emissive", 16, 17, 18}});
+}
+void profile(bool save) {
+  auto path = fs::u8path(recover + ".packing");
+  if (save) {
+    ofstream f(path);
+    for (auto &o : outputs) {
+      f << quoted(string(o.name)) << " " << o.format << " " << o.enabled;
+      for (int i = 0; i < 4; i++)
+        f << " " << o.ch[i] << " " << o.inv[i];
+      f << '\n';
+    }
+    f.close();
+    if (!f)
+      throw runtime_error("Cannot save preset");
+    status = "Custom preset saved";
+    return;
+  }
+  ifstream f(path);
+  vector<Output> list;
+  string n;
+  while (f >> quoted(n)) {
+    Output o(n);
+    if (!(f >> o.format >> o.enabled) || o.format < 0 || o.format > 2 ||
+        list.size() >= 32)
+      throw runtime_error("Invalid preset");
+    for (int j = 0; j < 4; j++)
+      if (!(f >> o.ch[j] >> o.inv[j]) || o.ch[j] < 0 ||
+          o.ch[j] >= int(size(sources)))
+        throw runtime_error("Invalid routing");
+    list.push_back(o);
+  }
+  if (list.empty())
+    throw runtime_error("Save a custom preset first");
+  outputs = move(list);
+  activeMap = 0;
+  status = "Custom preset loaded";
+}
+string outputName(const Output &o) {
+  return string(prefixName) + "_" + o.name + suffix[o.format];
+}
+void writeMaps() {
+  if (!fs::is_directory(fs::u8path(folder)))
+    throw runtime_error("Choose an output directory");
+  set<string> names;
+  for (auto &o : outputs)
+    if (o.enabled) {
+      string n = outputName(o);
+      if (!*o.name || n.find_first_of("/\\:*?\"<>|") != string::npos)
+        throw runtime_error("Check file names");
+      if (o.format == 2 && (o.ch[3] != 14 || o.inv[3]))
+        throw runtime_error("JPEG requires white alpha. Choose PNG or TGA.");
+      if (!replaceMaps && fs::exists(fs::u8path(folder) / fs::u8path(n)))
+        throw runtime_error("File exists. Change prefix or enable overwrite.");
+      for (char &c : n)
+        c = tolower((unsigned char)c);
+      if (!names.insert(n).second)
+        throw runtime_error("Duplicate output name");
+    }
+  if (names.empty())
+    throw runtime_error("Enable at least one map");
+  auto base = A.render(A.w, A.h), mask = A.render(A.w, A.h, 5);
+  for (auto &o : outputs)
+    if (o.enabled)
+      imageFile((fs::u8path(folder) / fs::u8path(outputName(o))).u8string(),
+                o.format, compose(o, base, mask, A.w, A.h), A.w, A.h);
+  status = "Wrote " + to_string(names.size()) + " maps to " + folder;
+}
+void mapShelf() {
+  I::SeparatorText("Templates");
+  const char *names[] = {"Unreal ORM", "HDRP Mask", "Metal + Gloss",
+                         "Separate PBR", "RE MREA"};
+  for (int i = 0; i < 5; i++)
+    if (button(names[i], false, -1, 30))
+      presetMaps(i);
+  if (button("Save preset", false, -1))
+    profile(true);
+  if (button("My preset", false, -1))
+    profile(false);
+  I::SeparatorText("Source maps");
+  const char *maps[] = {"AO", "Height", "Normal", "Custom"};
+  for (int i = 0; i < 4; i++) {
+    if (button((string("Load ") + maps[i]).c_str(), false, -1)) {
+      auto files = pfd::open_file("Import map", "",
+                                  {"Images", "*.png *.jpg *.jpeg *.tga"})
+                       .result();
+      if (!files.empty())
+        inputs[i].load(files[0]);
+    }
+    if (inputs[i].data.empty())
+      I::TextDisabled("%s", i == 0   ? "White"
+                            : i == 1 ? "Black"
+                            : i == 2 ? "Flat normal"
+                                     : "Zero RGBA");
+    else {
+      I::TextWrapped("%s", inputs[i].name.c_str());
+      if (button((string("Clear ") + maps[i]).c_str(), false, -1))
+        inputs[i] = {};
+    }
+  }
+  I::TextWrapped("AO and height read red. Maps stretch to atlas size.");
+}
+void mapPanel() {
+  auto &o = outputs[activeMap];
+  I::PushItemWidth(-76);
+  if (fold("Output texture")) {
+    textField("Suffix", o.name, sizeof o.name);
+    combo("Format", &o.format, formats, 3);
+    checkBox("Include in batch", &o.enabled);
+    const char *labels[] = {"Red", "Green", "Blue", "Alpha"};
+    for (int j = 0; j < 4; j++) {
+      I::PushID(j);
+      I::SetNextItemWidth(159);
+      combo(labels[j], &o.ch[j], sources, int(size(sources)));
+      same();
+      I::Checkbox("Inv", &o.inv[j]);
+      I::PopID();
+    }
+    if (o.format == 2)
+      I::TextWrapped("Lossy RGB only. Set Alpha to White.");
+    I::TextWrapped("%s", outputName(o).c_str());
+  }
+  if (fold("Destination")) {
+    textField("Prefix", prefixName, sizeof prefixName);
+    textField("Folder", folder, sizeof folder);
+    if (button("Browse folder", false, -1)) {
+      auto p = pfd::select_folder("Export textures", folder).result();
+      if (!p.empty())
+        snprintf(folder, sizeof folder, "%s", p.c_str());
+    }
+    checkBox("Overwrite existing files", &replaceMaps);
+    I::Text("%d x %d   /   8 bits per channel", A.w, A.h);
+    if (button("Write maps", true, -1, 35))
+      try {
+        writeMaps();
+      } catch (exception &e) {
+        status = e.what();
+      }
+  }
+  I::PopItemWidth();
+}
+void mapCanvas() {
+  I::SeparatorText("Texture set");
+  if (button("Add map") && outputs.size() < 32) {
+    outputs.emplace_back("Mask" + to_string(outputs.size() + 1));
+    activeMap = outputs.size() - 1;
+  }
+  same();
+  if (button("Duplicate") && outputs.size() < 32) {
+    auto o = outputs[activeMap];
+    snprintf(o.name, sizeof o.name, "Copy%d", int(outputs.size() + 1));
+    outputs.push_back(o);
+    activeMap = outputs.size() - 1;
+  }
+  same();
+  if (button("Remove map") && outputs.size() > 1) {
+    outputs.erase(outputs.begin() + activeMap);
+    activeMap = 0;
+  }
+  if (I::BeginTable("channels", 6,
+                    ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY |
+                        ImGuiTableFlags_BordersInnerV,
+                    {0, 155})) {
+    I::TableSetupColumn("File", ImGuiTableColumnFlags_WidthStretch, 2);
+    for (auto t : {"R", "G", "B", "A", "Type"})
+      I::TableSetupColumn(t);
+    I::TableSetupScrollFreeze(0, 1);
+    I::TableHeadersRow();
+    for (int i = 0; i < int(outputs.size()); i++) {
+      auto &o = outputs[i];
+      I::PushID(i);
+      I::TableNextRow();
+      I::TableNextColumn();
+      if (I::Selectable(((o.enabled ? "" : "[off] ") + outputName(o)).c_str(),
+                        i == activeMap, ImGuiSelectableFlags_SpanAllColumns))
+        activeMap = i;
+      for (int j = 0; j < 4; j++) {
+        I::TableNextColumn();
+        I::Text("%s%s", o.inv[j] ? "~" : "", sources[o.ch[j]]);
+      }
+      I::TableNextColumn();
+      I::TextDisabled("%s", formats[o.format]);
+      I::PopID();
+    }
+    I::EndTable();
+  }
+  const char *channels[] = {"RGB", "R", "G", "B", "A"};
+  for (int i = 0; i < 5; i++) {
+    if (i)
+      same();
+    if (button(channels[i], solo == i, 48))
+      solo = i;
+  }
+  auto space = I::GetContentRegionAvail();
+  float scale = min(space.x / A.w, space.y / A.h);
+  int w = max(A.n, int(A.w * scale)), h = max(A.r, int(A.h * scale));
+  static Image base, mask;
+  static int lastW = 0, lastH = 0;
+  extern int revision;
+  static int last = -1;
+  if (last != revision || lastW != w || lastH != h) {
+    last = revision;
+    lastW = w;
+    lastH = h;
+    base = A.render(w, h);
+    mask = A.render(w, h, 5);
+  }
+  auto pixels = compose(outputs[activeMap], base, mask, w, h);
+  for (auto &v : pixels)
+    if (solo) {
+      int c = (v >> ((solo - 1) * 8)) & 255;
+      v = rgba(c, c, c);
+    } else
+      v |= 0xff000000;
+  specialTex.update(pixels, w, h);
+  I::SetCursorPosX(I::GetCursorPosX() + max(0.f, (space.x - w) * .5f));
+  I::Image(specialTex.id(), P(w, h));
+}

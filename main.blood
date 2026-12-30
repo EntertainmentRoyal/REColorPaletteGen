@@ -1,0 +1,149 @@
+namespace recolorpalettegen
+
+priv fn sat(x: f64) -> f64 {
+    if x < 0.0 { return 0.0 }
+    if x > 1.0 { return 1.0 }
+    x
+}
+
+priv fn root(x: f64) -> f64 {
+    if x <= 0.0 { return 0.0 }
+    let a = x + 0.25
+    for i in 0..6 { a = (a + x/a)*0.5 }
+    a
+}
+
+priv fn curve(t: f64, kind: f64, a: f64, b: f64) -> f64 {
+    let v = 1.0-t
+    if kind == 1.0 { return t*t }
+    if kind == 2.0 { return 1.0-v*v }
+    if kind == 3.0 { return t*t*(3.0-2.0*t) }
+    if kind == 4.0 { return t*(3.0*v*v*a + 3.0*v*t*b + t*t) }
+    t
+}
+
+// p = mode, axis X/Y, row start/end, steps, curve, handles, reverse,
+//     padding fractions X/Y, stop count, then [position,R,G,B,A] tuples.
+priv fn coordinate(x: f64, y: f64, p: [f64]) -> f64 {
+    if p[0] == 0.0 { return 0.5 }
+    let u = sat((x-p[10])/(1.0-2.0*p[10]))-0.5
+    let v = p[3]+sat((y-p[11])/(1.0-2.0*p[11]))*(p[4]-p[3])-0.5
+    let t = sat(0.5+u*p[1]+v*p[2])
+    if p[0] == 4.0 { t = sat(2.0*root(u*u+v*v)) }
+    if p[9] > 0.0 { t = 1.0-t }
+    if p[0] == 2.0 || p[0] == 3.0 {
+        let n = p[5]
+        let k = (t*n).to_u64().to_f64()
+        if p[0] == 3.0 { t = sat(k/(n-1.0)) }
+        else { t = sat((k+0.5)/n) }
+    }
+    curve(t,p[6],p[7],p[8])
+}
+
+@export("paint")
+pub fn paint(mut pixels: [u8], p: [f64], w: u32, h: u32) {
+    if p.len() < 23 || w == 0 || h == 0 { return }
+    let n = p[12].to_u64()
+    if n < 2 || n > (p.len()-13)/5 { return }
+    let dest: u64 = 0
+    for j in 0..h.to_u64() {
+        let y = if h == 1 { 0.5 } else { j.to_f64()/(h-1).to_f64() }
+        for i in 0..w.to_u64() {
+            let x = if w == 1 { 0.5 } else { i.to_f64()/(w-1).to_f64() }
+            let t = coordinate(x,y,p)
+            let k: u64 = 13
+            while k+10 < 13+n*5 && p[k+5] < t { k += 5 }
+            let d = p[k+5]-p[k]
+            let f = if d > 0.0 { sat((t-p[k])/d) } else { 0.0 }
+            for c in 1..5 {
+                let a = p[k+c]
+                let b = p[k+c+5]
+                pixels[dest] = (sat((a+(b-a)*f)/255.0)*255.0+0.5).to_u8()
+                dest += 1
+            }
+        }
+    }
+}
+
+// Stack operations are applied in order in normalized RGB space.
+@export("adjust")
+pub fn adjust(mut pixels: [u8], kind: u32, f: f64) {
+    for j in 0..pixels.len()/4 {
+        let k = j*4
+        let lum = (pixels[k].to_f64()*0.2126+pixels[k+1].to_f64()*0.7152+pixels[k+2].to_f64()*0.0722)/255.0
+        for c in 0..4 {
+            let v = pixels[k+c].to_f64()/255.0
+            if c == 3 {
+                if kind == 4 { v *= f }
+            } else {
+                if kind == 0 { v += f }
+                if kind == 1 { v = (v-0.5)*f+0.5 }
+                if kind == 2 { v = lum+(v-lum)*f }
+                if kind == 3 { v += (1.0-c.to_f64())*f }
+                if kind == 5 { v *= f }
+                if kind == 6 { v = 1.0-v }
+                if kind == 7 { v = lum }
+            }
+            pixels[k+c] = (sat(v)*255.0+0.5).to_u8()
+        }
+    }
+}
+
+@export("random01")
+pub fn random01(seed: u32) -> u32 {
+    ((seed.to_u64()*48271+1)%2147483647).to_u32()
+}
+
+test "clamps and curves" {
+    assert sat(-0.1) == 0.0
+    assert sat(2.0) == 1.0
+    assert curve(0.5,3.0,0.0,0.0) == 0.5
+    assert curve(0.5,1.0,0.0,0.0) == 0.25
+}
+
+// Quad vertex layout: XYZ UV, four vertices per face. Output order is
+// the cap followed by each ring. A drag is always evaluated from its start.
+@export("quad_edit")
+pub fn quad_edit(src: [f64], mut dst: [f64], tool: u32, width: f64, depth: f64, nx: f64, ny: f64, nz: f64) -> u32 {
+    if src.len() < 20 || dst.len() < 260 || tool > 3 { return 0 }
+    for d in 0..5 {
+        let center = (src[d]+src[d+5]+src[d+10]+src[d+15])*0.25
+        let normal = if d == 0 { nx } else if d == 1 { ny } else if d == 2 { nz } else { 0.0 }
+        for i in 0..4 {
+            let a = src[i*5+d]
+            let b = src[((i+1)%4)*5+d]
+            let back = src[((i+3)%4)*5+d]
+            if tool == 0 {
+                let k = i*20+d
+                dst[k] = a
+                dst[k+5] = (a+b)*0.5
+                dst[k+10] = center
+                dst[k+15] = (a+back)*0.5
+                continue
+            }
+            let rings: u64 = if tool == 2 { 3 } else { 1 }
+            let rise = if tool == 3 { 0.0 } else { normal*depth }
+            let inset = if tool == 1 { 0.0 } else { sat(width)*0.92 }
+            let prev_a = a
+            let prev_b = b
+            for r in 0..rings {
+                let t = (r+1).to_f64()/rings.to_f64()
+                let f = if tool == 2 { t*t } else { t }
+                let height = rise*t*(2.0-t)
+                let va = a+(center-a)*inset*f+height
+                let vb = b+(center-b)*inset*f+height
+                let k = 20+(4*r+i)*20+d
+                dst[k] = prev_a
+                dst[k+5] = prev_b
+                dst[k+10] = vb
+                dst[k+15] = va
+                prev_a = va
+                prev_b = vb
+            }
+            dst[i*5+d] = prev_a
+        }
+    }
+    if tool == 0 { return 4 }
+    if tool == 2 { return 13 }
+    5
+}
