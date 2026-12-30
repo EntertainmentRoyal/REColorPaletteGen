@@ -1,34 +1,41 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>RE Color Palette Gen | Royal Entertainment</title>
+<title>Color Palette Generator &amp; PBR Texture Packer | RE Atlas</title>
+<meta name="description" content="Design gradient color atlases, assign UV islands and drag channels into ORM and HDRP textures. Download RE Atlas for Windows, Linux and Apple silicon Macs.">
+<link rel="canonical" href="https://entertainmentroyal.github.io/REColorPaletteGen/color-palette-generator-texture-packer/">
+<meta property="og:url" content="https://entertainmentroyal.github.io/REColorPaletteGen/color-palette-generator-texture-packer/">
+<meta property="og:title" content="RE Atlas — Color Palette Generator and PBR Texture Packer">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://entertainmentroyal.github.io/REColorPaletteGen/Maps.png">
+<meta property="og:description" content="Build color atlases and pack PBR channels offline with RE Color Palette Gen 0.8.0.">
 <link rel="stylesheet" href="royal.css"></head>
 <body id="home"><main>
-<header><div class="cap">ROYAL ENTERTAINMENT &nbsp; / &nbsp; GRAPHICS TOOLS <span>RE–07</span></div>
-<div class="mast"><div class="crown" aria-hidden="true"></div><div><b>RE <em>Color Palette Gen</em></b><small>DESKTOP TOOLS FOR 3D ARTISTS</small></div><strong>v0.7.0</strong></div>
+<header><div class="cap">ROYAL ENTERTAINMENT &nbsp; / &nbsp; GRAPHICS TOOLS <span>RE–08</span></div>
+<div class="mast"><div class="crown" aria-hidden="true"></div><div><b>RE <em>Color Palette Gen</em></b><small>DESKTOP TOOLS FOR 3D ARTISTS</small></div><strong>v0.8.0</strong></div>
 <nav><a href="#home">Overview</a><a href="#screens">Screenshots</a><a href="#download">Downloads</a><a href="#notes">Release notes</a><a href="https://github.com/EntertainmentRoyal/REColorPaletteGen">GitHub ↗</a></nav></header>
 <div class="stripe"></div>
 <div class="cols"><section>
-<h1>Build a palette. Try it on your mesh.</h1>
-<p>Paint a color atlas, fit UV islands to a swatch and see the result under your own lighting. Work offline in a single desktop application.</p>
-<figure><figcaption>RE-Atlas &nbsp; / &nbsp; Atlas workspace <span>1:1 ↗</span></figcaption><a href="Atlas.png"><img src="Atlas.png" alt="The native atlas editor with a twelve-column gradient palette"></a></figure>
+<h1>Color palette generator &amp; PBR texture packer</h1>
+<p>Build a gradient atlas, fit UV islands to a swatch and preview your mesh under studio lights. Drag occlusion, roughness and metallic into one ORM map or build a custom RGBA texture for your game.</p>
+<figure><figcaption>RE-Atlas &nbsp; / &nbsp; Texture packing <span>1:1 ↗</span></figcaption><a href="Maps.png"><img src="Maps.png" alt="Drag-and-drop channel packing in RE Atlas"></a></figure>
 <h2 id="screens">Inside the editor</h2>
 <div class="shots">
 <a href="Variations.png"><img src="Variations.png" alt="Six palettes side by side">Variations</a>
 <a href="UV.png"><img src="UV.png" alt="UV islands and mapped model">UV Editor</a>
 <a href="Render.png"><img src="Render.png" alt="Perspective rendering and light controls">Render</a>
-<a href="Maps.png"><img src="Maps.png" alt="Output channel packing">Maps</a></div>
+<a href="Atlas.png"><img src="Atlas.png" alt="Twelve-column gradient atlas">Atlas</a></div>
 </section><aside>
-<article id="download"><h2>Download 0.7.0</h2><div class="inner">
-<a class="dl" href="downloads/RE-Atlas-0.7.0-Windows-x64.zip" download>↓ Windows x64 <small>ZIP • 2.13 MiB</small></a>
-<a class="dl alt" href="downloads/RE-Atlas-0.7.0-Linux-x64.zip" download>↓ Linux x64 <small>ZIP • 1.03 MiB</small></a>
-<p>Extract all files together. On Windows, run <b>RE-Atlas.exe</b>. This unsigned build has been cross-compiled and awaits Windows testing.</p>
-<p>On Linux run <b>./RE-Atlas</b> with SDL2 installed. Tested on Debian 13.</p>
-<a href="downloads/SHA256SUMS.txt">Verify downloads (SHA-256)</a></div></article>
-<article id="notes"><h2>New in this version</h2><div class="inner">
-<b>Six variations</b><p>Compare new palettes without losing locked colors. Apply your favorite with one click.</p>
-<b>Atlas assignment</b><p>Fit selected UVs to one cell or a full column. Control the inset in pixels.</p>
-<b>Desktop menus</b><p>Reopen the startup notes under Help. Hide them until the next version with one checkbox.</p>
+<article id="download"><h2>Download 0.8.0</h2><div class="inner">
+<a class="dl" href="https://github.com/EntertainmentRoyal/REColorPaletteGen/releases/download/v0.8.0/RE-Atlas-0.8.0-Windows-x64.zip">↓ Windows x64 <small>ZIP</small></a>
+<a class="dl alt" href="https://github.com/EntertainmentRoyal/REColorPaletteGen/releases/download/v0.8.0/RE-Atlas-0.8.0-Linux-x64.zip">↓ Linux x64 <small>ZIP</small></a>
+<a class="dl alt" href="https://github.com/EntertainmentRoyal/REColorPaletteGen/releases/download/v0.8.0/RE-Atlas-0.8.0-macOS-arm64.zip">↓ Mac · Apple silicon <small>ZIP</small></a>
+<p>Extract the entire ZIP. Windows is unsigned. Linux requires SDL2. Mac builds require macOS 15+ and are experimental and unnotarized.</p>
+<a href="https://github.com/EntertainmentRoyal/REColorPaletteGen/releases/download/v0.8.0/SHA256SUMS.txt">Verify downloads (SHA-256)</a></div></article>
+<article id="notes"><h2>New in 0.8.0</h2><div class="inner">
+<b>Drag and drop channels</b><p>Copy a slot between outputs or drag an RGB group to keep your alpha intact. Right-click to invert or reset.</p>
+<b>More room for texture sets</b><p>Compare outputs in a larger table with a compact channel preview.</p>
+<b>Inverted orbit</b><p>Hold Alt and drag the middle mouse button to orbit on both inverted axes.</p>
 <a href="release.txt">Full release notes »</a></div></article>
-<article><h2>Quick keys</h2><div class="inner keys"><kbd>F3</kbd> UV Editor<br><kbd>Alt+1</kbd> Fit cell<br><kbd>Alt+2</kbd> Fit column<br><kbd>Ctrl+Shift+R</kbd> Variations</div></article>
+<article><h2>Quick keys</h2><div class="inner keys"><kbd>F3</kbd> UV Editor<br><kbd>Ctrl+Shift+E</kbd> Maps<br><kbd>1–4</kbd> Solo RGBA<br><kbd>0</kbd> RGB preview</div></article>
 </aside></div>
 <footer>© 2026 Royal Entertainment <a href="#home">Back to top ↑</a></footer></main></body></html>

@@ -1,21 +1,21 @@
-# RE Color Palette Gen 0.7.0
+# RE Color Palette Gen 0.8.0
 
-Royal Entertainment • Windows x64 and Linux x64
+## Texture packing
 
-## Compare six palettes
+Open Maps with Ctrl+Shift+E. Pick a template or add an output. The texture-set table now takes about 60% of the available work area, with the input maps and compact preview below.
 
-Open Palette > Variations in the Atlas workspace or press Ctrl+Shift+R. Click a preview to apply it, choose Six more to compare another set, or cancel to keep your current atlas. Locked colors stay in place. Undo restores the previous palette.
+- Drag a grayscale source or a single channel onto R, G, B or A.
+- Drag Base RGB, Normal RGB or Glow RGB onto a slot to replace the three color channels while keeping alpha. Custom RGBA replaces all four.
+- Drag a slot to another output to copy its routing and inversion. Right-click a slot to invert, reset or pick another source.
+- Click a channel to inspect it. Use 1–4 to isolate RGBA and 0 for RGB.
+- Check the outputs to export, choose a folder and use Write maps. JPEG requires white alpha. Use PNG or TGA for transparency.
 
-## Fit UVs to a swatch
+## Navigation
 
-Select an atlas color, switch to UV Editor with F3, and select faces or an island. In Atlas assignment, choose Use atlas selection or enter a column and row. Alt+1 fits the selection into one cell. Alt+2 uses the full column. The editor fits the selected faces together, including complete faces touched by selected edges or vertices.
+Alt + middle mouse now orbits in the opposite direction on both axes in 3D Preview, the UV model pane and Render. Pan and Ctrl+Alt zoom are unchanged.
 
-Keep proportions preserves the shape in texture pixels. Turn it off to fill both axes. The inset is measured from the region edge in pixels, with an extra half pixel for texel centers. Very small regions may require a smaller inset. Ctrl+Z undoes the UV change.
+## Desktop packages
 
-## Menus and startup
+Extract the full archive before launching. Windows x64 is unsigned. Linux x64 requires SDL2 and was tested on Debian 13. The experimental macOS build targets Apple silicon on macOS 15 or later. It has no Developer ID signature or notarization and Gatekeeper may block it. The Windows and macOS builds were cross-compiled and have not been runtime-tested on those platforms.
 
-Files, Edit, View, Palette, Mesh and Help now share an in-window desktop menu bar. Help > Release notes reopens the startup dialog. Check Don't show again for this version to hide it until the next release. Uncheck it to restore the dialog.
-
-## Installation and testing
-
-Extract the entire ZIP. On Windows run RE-Atlas.exe with both DLLs alongside it. The build is unsigned and was cross-compiled without a Windows runtime test. On Linux run ./RE-Atlas with librecore.so and the SDL2 runtime. Built on Debian 13. Use Zenity or KDialog for Linux file dialogs. The Blood core tests and Linux desktop self-test passed.
+The Linux self-test exercises a mouse drag from Roughness to an output channel, group routing, inversion, preset loading, channel export and image readback.
