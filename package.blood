@@ -1,0 +1,5 @@
+Package {
+    name: "recolorpalettegen"
+    version: "0.1.0"
+    entry: "recolorpalettegen.main"
+}

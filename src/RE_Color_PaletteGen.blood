@@ -1,0 +1,48 @@
+namespace recolorpalettegen
+
+priv fn clear() needs { std.sys.Stdio } fails { std.sys.IoError }
+{
+    std.sys.Stdio.write_out("")?
+}
+
+priv fn setup_terminal()
+{
+    
+}
+
+pub fn welcome() needs { std.sys.Stdio } fails { std.sys.IoError }
+{
+    let welcome_message: str = "                            
+                            🩸🩸J🩸      🩸🩸🩸🩸🩸
+                            🩸      🩸    🩸
+                            🩸      🩸    🩸
+                            🩸🩸🩸A      🩸🩸Y🩸
+                            🩸  🩸        🩸
+                            🩸    🩸      🩸
+                            🩸      🩸    🩸🩸🩸🩸🩸
+
+                            🩸🩸A🩸      🩸🩸🩸     🩸          🩸🩸🩸     🩸🩸N🩸
+                            🩸          🩸      🩸   🩸        🩸      🩸   🩸      🩸
+                            🩸          🩸      🩸   🩸        🩸      🩸   🩸🩸🩸🩸
+                            🩸          🩸      🩸   🩸        🩸      🩸   🩸   🩸
+                            🩸🩸🩸🩸    🩸🩸🩸     🩸🩸S🩸     🩸🩸🩸    🩸     🩸
+
+                            🩸🩸H🩸       🩸🩸🩸     🩸          🩸🩸🩸🩸   🩸D🩸🩸🩸  🩸🩸🩸🩸🩸  🩸🩸🩸🩸
+                            🩸      🩸   🩸      🩸   🩸          🩸             🩸          🩸         🩸
+                            🩸🩸🩸🩸    🩸🩸🩸🩸🩸  🩸          🩸🩸E🩸       🩸          🩸         🩸🩸V🩸
+                            🩸           🩸      🩸   🩸          🩸             🩸          🩸         🩸
+                            🩸           🩸      🩸   🩸🩸🩸🩸   🩸🩸🩸🩸🩸   🩸          🩸         🩸🩸🩸🩸
+
+                            🩸🩸G🩸      🩸🩸🩸🩸🩸   🩸        🩸
+                            🩸            🩸            🩸🩸      🩸
+                            🩸    🩸🩸   🩸🩸A🩸      🩸  🩸    🩸
+                            🩸      🩸   🩸            🩸    🩸  🩸
+                            🩸🩸🩸🩸    🩸🩸🩸🩸🩸  🩸      🩸N
+
+                                                    by Royal Entertainment"
+
+    for i  in welcome_message.chars() 
+    {
+        std.sys.Stdio.write_out("${std.text.from_scalar(i)}")?
+    }
+}
