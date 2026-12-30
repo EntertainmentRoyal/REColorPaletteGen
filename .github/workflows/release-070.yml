@@ -1,0 +1,45 @@
+name: Release RE Atlas 0.7.0
+on:
+  push:
+    branches: [master]
+    paths: ['.github/workflows/release-070.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          cd docs/downloads
+          sha256sum -c SHA256SUMS.txt
+          for archive in *.zip; do unzip -tq "$archive"; done
+          if ! gh release view v0.7.0 >/dev/null 2>&1; then
+            gh release create v0.7.0 --target "$GITHUB_SHA" --title "RE Color Palette Gen 0.7.0" --notes-file ../../RELEASE-NOTES.md *.zip SHA256SUMS.txt
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+  pages:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: docs
+      - id: deploy
+        uses: actions/deploy-pages@v4

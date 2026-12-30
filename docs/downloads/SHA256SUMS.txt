@@ -1,0 +1,2 @@
+bd78ca0954ebb7866c3f42cb6792b19ae1b17ae13dd93c1041eab4e4b1ffaf3f  RE-Atlas-0.7.0-Linux-x64.zip
+099ddbdb8b832334eaa6dba4d712d3d938908bb33da7cf73ef835acd1c1bf37a  RE-Atlas-0.7.0-Windows-x64.zip
