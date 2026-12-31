@@ -33,7 +33,7 @@ int symbol(string id) {
                                    {"Cell", 20},
                                    {"All", 1},
                                    {"Randomize", 21},
-                                   {"Load OBJ", 6},
+                                   {"Load mesh", 6},
                                    {"Save OBJ", 7},
                                    {"Save render", 3},
                                    {"Load HDRI", 22},

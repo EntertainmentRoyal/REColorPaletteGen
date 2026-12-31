@@ -135,31 +135,33 @@ void frameStage(int w, int h, bool full, bool thumbnail = false) {
                      double(l.diffuse), double(l.specular)});
     }
   double ground = 0;
-  for (auto &q : G.m) {
-    auto n = normal(q);
-    for (auto v : q)
-      if (b.depth(v) > .01)
-        ground = max(ground, double(b.screen(v).y));
-    for (int j = 1; j <= 2; j++) {
-      V points[] = {q[0], q[j], q[j + 1]}, poly[6];
-      int count = 0;
-      for (int k = 0; k < 3; k++) {
-        V a = points[k], d = points[(k + 1) % 3];
-        double da = b.depth(a) - .01, db = b.depth(d) - .01;
-        if (da >= 0)
-          poly[count++] = a;
-        if ((da >= 0) != (db >= 0))
-          poly[count++] = a + (d - a) * (da / (da - db));
-      }
-      for (int k = 2; k < count; k++) {
-        for (auto v : {poly[0], poly[k - 1], poly[k]}) {
-          put(triangles, v);
-          triangles.insert(triangles.end(), {v.u, v.v});
+  for (int part = 0; part < int(book.parts.size()); part++)
+    if (part == book.object || allParts)
+      for (auto &q : (part == book.object ? G.m : book.parts[part].mesh)) {
+        auto n = normal(q);
+        for (auto v : q)
+          if (b.depth(v) > .01)
+            ground = max(ground, double(b.screen(v).y));
+        for (int j = 1; j <= 2; j++) {
+          V points[] = {q[0], q[j], q[j + 1]}, poly[6];
+          int count = 0;
+          for (int k = 0; k < 3; k++) {
+            V a = points[k], d = points[(k + 1) % 3];
+            double da = b.depth(a) - .01, db = b.depth(d) - .01;
+            if (da >= 0)
+              poly[count++] = a;
+            if ((da >= 0) != (db >= 0))
+              poly[count++] = a + (d - a) * (da / (da - db));
+          }
+          for (int k = 2; k < count; k++) {
+            for (auto v : {poly[0], poly[k - 1], poly[k]}) {
+              put(triangles, v);
+              triangles.insert(triangles.end(), {v.u, v.v});
+            }
+            put(triangles, n);
+          }
         }
-        put(triangles, n);
       }
-    }
-  }
   size_t len = w * h;
   vector<uint32_t> ids(len);
   vector<float> depth(len), weights(2 * len);
@@ -328,7 +330,7 @@ void lightIcon(ImDrawList *d, P p, const Lamp &l, bool selected, float r) {
 }
 void renderShelf() {
   I::SeparatorText("Scene");
-  if (button("Load OBJ", false, -1))
+  if (button("Load mesh", false, -1))
     objFile(false);
   if (button("Load HDRI", false, -1)) {
     auto paths =
@@ -410,6 +412,7 @@ void renderPanel() {
   auto &s = stage;
 
   I::PushItemWidth(-92);
+  partsUI();
   if (fold("Environment", false)) {
     slideF("Rotation HDR", &s.turn, -180.f, 180.f);
     slideF("Intensity", &s.strength, 0.f, 5.f);

@@ -1,4 +1,4 @@
-constexpr char version[] = "0.9.0";
+constexpr char version[] = "0.11.1";
 int menuHeight = 24;
 bool showNotes = false, hideNotes = false, gallery = false;
 bool suppressed() {
@@ -28,14 +28,15 @@ void releaseWindows() {
                    version);
     I::Separator();
     I::Spacing();
-    I::TextUnformatted("Bulk map editing and camera controls");
+    I::TextUnformatted("Palette Studio   /   Devgan Chroma");
     I::BulletText(
-        "Maps    Mark Edit rows and apply a bulk action. Ctrl+Z undoes.");
+        "Open Palette Studio in Atlas. Drag the root and choose a harmony.");
     I::BulletText(
-        "Point and spot lights    Drag X/Y/Z. Ctrl snaps. Shift slows.");
-    I::BulletText("Camera    Lens presets, framing shifts and thirds guides.");
+        "Pin colors, capture a row or build a five-tone Devgan Chroma ramp.");
     I::BulletText(
-        "Navigation    Scroll at the cursor or double-click MMB to center.");
+        "Fix the palette to constrain Randomize, Variations and seeded fills.");
+    I::BulletText(
+        "Save palettes in this project, the local library or this session.");
     I::BulletText("Find these notes again under Help > Release notes.");
     I::Spacing();
     I::Separator();

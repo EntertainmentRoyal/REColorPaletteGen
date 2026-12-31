@@ -42,6 +42,7 @@ bool insertPoint(Viewer &v, P p, bool through) {
   return true;
 }
 struct KnifePath {
+  float step = 15, radius = 10;
   array<double, 768> data{};
   unsigned count = 0;
   bool angle = false, measure = false, xray = false;
@@ -56,7 +57,7 @@ struct KnifePath {
   P snap(P p) {
     auto &io = I::GetIO();
     P best = p;
-    float score = 100;
+    float score = radius * radius;
     if (!io.KeyCtrl) {
       for (auto &q : G.m)
         for (int j = 0; j < 4; j++) {
@@ -67,12 +68,12 @@ struct KnifePath {
             continue;
           float u = clamp(dot2(p - a, d) / dot2(d, d), 0.f, 1.f);
           if (io.KeyShift) {
-            if (dist2(p, a + d * u) > 100)
+            if (dist2(p, a + d * u) > radius * radius)
               continue;
             u = .5f;
-          } else if (dist2(a, p) < 64)
+          } else if (dist2(a, p) < .64 * radius * radius)
             u = 0;
-          else if (dist2(b, p) < 64)
+          else if (dist2(b, p) < .64 * radius * radius)
             u = 1;
           auto h = a + d * u;
           float cost = io.KeyShift
@@ -98,7 +99,7 @@ struct KnifePath {
         P e(n.x, -n.y);
         best = a + e * (dot2(d, e) / max(.00001f, dot2(e, e)));
       } else {
-        float t = round(atan2(d.y, d.x) * 12 / PI) * PI / 12;
+        float t = round(atan2(d.y, d.x) * 180 / (PI * step)) * PI * step / 180;
         best = a + P(cos(t), sin(t)) * sqrt(dot2(d, d));
       }
     }
@@ -215,7 +216,7 @@ struct KnifePath {
     if (count) {
       string note = string("Enter  Apply     Esc  Cancel     RMB  New path") +
                     (cutAll ? "    THROUGH" : "") +
-                    (angle ? "    15 deg" : "") +
+                    (angle ? "    Angle snap" : "") +
                     (axis ? string("    ") + char('X' + axis - 1) : "") +
                     (xray ? "    X-RAY SNAP" : "");
       d->AddText(p + P(12, G.h - 33), amber, note.c_str());

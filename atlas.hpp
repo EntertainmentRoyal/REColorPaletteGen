@@ -9,7 +9,15 @@ struct Mod {
   float amount = 0;
   bool enabled = true;
 };
+using RGB = array<float, 3>;
+struct Stop {
+  float at = .5;
+  RGB rgb{};
+};
 struct Cell {
+  vector<Stop> stops;
+  int gutter = -1;
+  bool tile = false, bypass = false;
   array<float, 3> base = {1, .38, .1}, hi = {1, 1, 1}, lo = {0, 0, 0},
                   stop = {1, .6, .2};
   float top = .7, bottom = .75, pivot = .5, angle = 90, alpha = 1, pos = .25,
@@ -18,8 +26,11 @@ struct Cell {
   bool lock = false, reverse = false, extra = false;
   vector<Mod> mods;
 };
+#include "harmony.hpp"
 struct Atlas {
+  Harmony palette;
   int w = 2048, h = 1024, n = 12, r = 6, pad = 0, seed = 1988, style = 0;
+  float minSat = .42, maxSat = .97, minVal = .55, maxVal = 1, hueShift = 0;
   vector<Cell> cells;
   vector<int> cols, rows;
   vector<float> width, height;
@@ -61,7 +72,28 @@ struct Atlas {
           c.steps = max(2, r);
       }
   }
+  void mapPalette(bool shuffle) {
+    auto order = palette.colors;
+    if (order.empty())
+      return;
+    uint32_t state = seed;
+    for (int i = 0; i < n; i++) {
+      int k = i % order.size();
+      if (shuffle && !k)
+        for (int j = int(order.size()) - 1; j > 0; j--) {
+          state = random01(state);
+          swap(order[j], order[state % (j + 1)]);
+        }
+      for (int j = 0; j < r; j++)
+        if (!locked(i * r + j))
+          palette.apply(cells[i * r + j], order[k]);
+    }
+  }
   void randomize() {
+    if (palette.fixed && !palette.colors.empty()) {
+      mapPalette(true);
+      return;
+    }
     uint32_t s = seed;
     auto next = [&]() {
       s = random01(s);
@@ -76,9 +108,15 @@ struct Atlas {
                      start + .5f * (i % 2),
                      start + float(i % 3) / 3,
                      start + t,
-                     start};
-      ImGui::ColorConvertHSVtoRGB(fmodf(hue[style], 1), .42f + next() * .55f,
-                                  .55f + next() * .45f, v[0], v[1], v[2]);
+                     start,
+                     start + float(i % 4) / 4,
+                     start + (i % 3 == 0   ? 0.f
+                              : i % 3 == 1 ? .417f
+                                           : .583f)};
+      ImGui::ColorConvertHSVtoRGB(fmodf(hue[style] + hueShift / 360.f, 1),
+                                  minSat + next() * (maxSat - minSat),
+                                  minVal + next() * (maxVal - minVal), v[0],
+                                  v[1], v[2]);
       for (int j = 0; j < r; j++)
         if (!locked(i * r + j))
           cells[i * r + j].base = v;
@@ -173,6 +211,7 @@ struct Atlas {
       double a = c.angle * PI / 180, x = cos(a), y = sin(a),
              m = abs(x) + abs(y);
       bool local = c.mode >= 4;
+      int padding = c.gutter < 0 ? pad : c.gutter;
       vector<double> p = {double(c.mode),
                           x / m,
                           y / m,
@@ -183,9 +222,9 @@ struct Atlas {
                           .25,
                           .75,
                           double(c.reverse),
-                          min(.48, double(pad) * W / w / b.w),
-                          min(.48, double(pad) * H / h / b.h),
-                          c.extra ? 4. : 3.};
+                          min(.48, double(padding) * W / w / b.w),
+                          min(.48, double(padding) * H / h / b.h),
+                          3.};
       auto append = [&](float at, auto color, float t) {
         p.push_back(at);
         for (int l = 0; l < 3; l++)
@@ -194,18 +233,33 @@ struct Atlas {
         p.push_back(c.alpha * 255);
       };
       append(0, c.hi, c.top);
-      if (c.extra && c.pos < c.pivot)
-        append(c.pos, c.stop, 1);
-      append(c.pivot, c.base, 0);
-      if (c.extra && c.pos >= c.pivot)
-        append(c.pos, c.stop, 1);
+      vector<Stop> list;
+      if (c.mode) {
+        list = c.stops;
+        if (c.extra)
+          list.push_back({c.pos, c.stop});
+      }
+      list.push_back({c.pivot, c.base});
+      stable_sort(list.begin(), list.end(),
+                  [](const Stop &a, const Stop &b) { return a.at < b.at; });
+      for (auto &s : list)
+        append(s.at, s.rgb, 1);
       append(1, c.lo, c.bottom);
+      p[12] = list.size() + 2;
       Image tmp(b.w * b.h);
       auto dest = reinterpret_cast<Byte *>(tmp.data());
       paint(dest, tmp.size() * 4, p.data(), p.size(), b.w, b.h);
-      for (auto &mod : c.mods)
-        if (mod.enabled)
-          adjust(dest, tmp.size() * 4, mod.id, mod.amount);
+      if (c.tile) {
+        Image src = tmp;
+        auto mirror = [](int i, int n) { return min(i, n - 1 - i) * 2; };
+        for (int j = 0; j < b.h; j++)
+          for (int i = 0; i < b.w; i++)
+            tmp[j * b.w + i] = src[mirror(j, b.h) * b.w + mirror(i, b.w)];
+      }
+      if (!c.bypass)
+        for (auto &mod : c.mods)
+          if (mod.enabled)
+            adjust(dest, tmp.size() * 4, mod.id, mod.amount);
       if (channel)
         for (auto &pixel : tmp) {
           int q[] = {0,

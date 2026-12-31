@@ -175,8 +175,8 @@ void style() {
     c[k] = {.7, .33, .025, 1};
 }
 #include "geometry.hpp"
-#include "keys.hpp"
 #include "icons.hpp"
+#include "keys.hpp"
 bool button(const char *s, bool on = false, float w = 0, float h = 0) {
   if (on) {
     I::PushStyleColor(ImGuiCol_Button, C(.55, .245, .035, 1));
@@ -238,11 +238,19 @@ bool fold(const char *label, bool on = true) {
 }
 #include "assignment.hpp"
 #include "release.hpp"
+extern bool testing;
+extern int frame;
+// clang-format off
+#include "sheets.hpp"
+#include "palette_studio.hpp"
+#include "workbench.hpp"
 #include "uv_view.hpp"
 #include "maps.hpp"
 #include "scene.hpp"
 #include "knife.hpp"
+// clang-format on
 extern bool run, testing;
+extern int frame;
 P testSlider, testFiles;
 string currentPath, legacyPath;
 bool askLegacy = false;
@@ -325,6 +333,9 @@ bool file(bool save, int type, bool render = false, string path = "",
         return false;
       }
       openFile(path, A, G, legacy ? legacy : "");
+      clashes.clear();
+      tileNumber = 1001;
+      heat = 0;
       currentPath =
           (path != recover && memcmp(sig, "RENAT003", 8) == 0) ? path : "";
       if (path != recover)
@@ -428,6 +439,8 @@ void top() {
       I::EndMenu();
     }
     if (I::BeginMenu("Palette", !is3 && !packing)) {
+      if (I::MenuItem("Palette Studio..."))
+        paletteUI::request = true;
       if (I::MenuItem("Variations"))
         gallery = true;
       command("Randomize");
@@ -436,7 +449,7 @@ void top() {
       I::EndMenu();
     }
     if (I::BeginMenu("Mesh")) {
-      if (I::MenuItem("Import OBJ..."))
+      if (I::MenuItem("Import OBJ, FBX or glTF..."))
         objFile(false);
       if (I::MenuItem("Save OBJ..."))
         objFile(true);
@@ -552,6 +565,7 @@ void top() {
   if (button("Keys", listKeys))
     listKeys = true;
   releaseWindows();
+  paletteUI::studio();
   I::End();
 }
 void brushIcon(int index, P p) {
@@ -648,6 +662,15 @@ void left() {
                   ImGuiColorEditFlags_NoSidePreview))
       edit([&](Cell &v) { v.base = c; },
            I::IsItemActivated() || !I::IsMouseDragging(0));
+    if (button("Palette Studio", true, -1, 30))
+      paletteUI::request = true;
+    if (!A.palette.colors.empty()) {
+      bool fix = A.palette.fixed;
+      if (I::Checkbox("Fixed palette", &fix)) {
+        record();
+        A.palette.fixed = fix;
+      }
+    }
     if (button("Copy color", false, -1)) {
       clipboard = A.cells[anchor];
       hasCopy = true;
@@ -664,8 +687,44 @@ void left() {
     checkBox("Grid", &wireGrid);
   }
 }
+int levels = 1;
+bool brushStamp(int face, float width, float depth) {
+  Mesh next = G.m;
+  if (!stamp(next, face, G.tool, width, depth))
+    return false;
+  if (G.tool == 0) {
+    vector<int> ids{face};
+    for (int k = G.m.size(); k < int(next.size()); k++)
+      ids.push_back(k);
+    for (int i = 1; i < levels; i++) {
+      auto children = ids;
+      int before = next.size();
+      for (int k : children)
+        if (!stamp(next, k, 0, width, depth))
+          return false;
+      for (int k = before; k < int(next.size()); k++)
+        ids.push_back(k);
+    }
+  }
+  G.m.swap(next);
+  return true;
+}
 void properties() {
   I::PushItemWidth(-104);
+  if (testing && frame <= 2) {
+    I::GetStateStorage()->SetBool(I::GetID("Atlas sheets"), true);
+    I::GetStateStorage()->SetBool(I::GetID("Gradient stops"), true);
+    I::GetStateStorage()->SetBool(I::GetID("Color"), false);
+    I::GetStateStorage()->SetBool(I::GetID("Color studio"), false);
+  } else if (testing && frame == 3) {
+    I::GetStateStorage()->SetBool(I::GetID("Atlas sheets"), false);
+    I::GetStateStorage()->SetBool(I::GetID("Gradient stops"), false);
+    I::GetStateStorage()->SetBool(I::GetID("Color"), true);
+  }
+  if (is3)
+    partsUI();
+  else
+    sheetPanel();
   if (isUV)
     uvPanel();
   else if (is3) {
@@ -689,12 +748,16 @@ void properties() {
     }
     if (fold("Brush settings")) {
       I::TextColored({1, .63, .23, 1}, "%s", tools[G.tool]);
+      if (!G.tool)
+        slideI("Levels", &levels, 1, 3);
       if (G.tool == 2 || G.tool == 3)
         slideF("Width", &G.width, .03, .94);
       if (G.tool == 1 || G.tool == 2)
         slideF("Depth", &G.depth, .015, .9);
       if (G.tool == 4) {
         checkBox("Cut through", &cutAll);
+        slideF("Snap radius", &blade.radius, 2.f, 24.f);
+        slideF("Angle step", &blade.step, 1.f, 90.f);
         I::TextWrapped("Click points or drag. Enter / Space applies. Esc "
                        "cancels. RMB ends a path. Double click closes. Ctrl+Z "
                        "undoes a point. Shift midpoint, Ctrl free, A angle, C "
@@ -705,7 +768,7 @@ void properties() {
                   : G.tool == 3
                       ? "Click to inset. Drag horizontally to change width."
                       : "Click to apply. Drag vertically for depth. Alt pushes "
-                        "inward.");
+                        "inward. Shift fine drag, Ctrl snaps to 0.05.");
       checkBox("Wire overlay", &G.wire);
     }
     if (fold("Material and lighting")) {
@@ -737,6 +800,8 @@ void properties() {
         edit([&](Cell &v) { v.*key = x; },
              !I::IsMouseDragging(0) || I::IsItemActivated());
     };
+    colorLab(c);
+    ramp(c);
     if (fold("Gradient")) {
       if (combo("Type", &c.mode,
                 "Flat\0Smooth\0Stepped\0Toon\0Radial\0Per cell\0"))
@@ -765,6 +830,17 @@ void properties() {
       }
     }
     if (fold("Modifier stack")) {
+      if (checkBox("Bypass stack", &c.bypass))
+        edit([&](Cell &t) { t.bypass = c.bypass; });
+      static vector<Mod> stack;
+      if (button("Copy stack"))
+        stack = c.mods;
+      same();
+      if (button("Paste stack") && !stack.empty())
+        edit([&](Cell &t) { t.mods = stack; });
+      same();
+      if (button("Clear stack"))
+        edit([](Cell &t) { t.mods.clear(); });
       static int mod = 2;
       combo("Modifier", &mod, mods, 8);
       if (button("+  Add to selection", false, -1))
@@ -868,9 +944,20 @@ void properties() {
       }
     }
     if (fold("Generator", false)) {
-      combo("Harmony", &A.style,
-            "Random\0Analogous\0Complement\0Triad\0Spectrum\0Mono\0");
+      bool restricted = A.palette.fixed && !A.palette.colors.empty();
       field("Seed", &A.seed);
+      if (restricted)
+        I::TextWrapped("Fixed to %s", A.palette.name.c_str());
+      I::BeginDisabled(restricted);
+      combo("Harmony", &A.style,
+            "Random\0Analogous\0Complement\0Triad\0Spectrum\0Mono\0Square\0Spli"
+            "t complement\0");
+      slideF("Hue shift", &A.hueShift, 0.f, 360.f);
+      slideF("Min sat", &A.minSat, 0.f, A.maxSat);
+      slideF("Max sat", &A.maxSat, A.minSat, 1.f);
+      slideF("Min value", &A.minVal, 0.f, A.maxVal);
+      slideF("Max value", &A.maxVal, A.minVal, 1.f);
+      I::EndDisabled();
       if (button("Generate from seed", false, -1)) {
         record();
         A.randomize();
@@ -965,13 +1052,21 @@ void center() {
         status = "Cancelled";
       } else {
         auto delta = I::GetMouseDragDelta(0, 0);
+        if (io.KeyShift)
+          delta = delta * .2f;
         G.m = G.start;
         float dep = clamp(G.depth - delta.y * .004f, -1.2f, 1.2f) *
                     (io.KeyAlt ? -1 : 1),
               width = clamp(G.width + delta.x * .004f, .02f, .95f);
         if (abs(dep) < .005f)
           dep = .005f;
-        if (stamp(G.m, held, G.tool, width, dep))
+        if (io.KeyCtrl) {
+          dep = roundf(dep * 20) / 20;
+          width = clamp(roundf(width * 20) / 20, .02f, .95f);
+          if (dep == 0)
+            dep = io.KeyAlt ? -.05f : .05f;
+        }
+        if (brushStamp(held, width, dep))
           status = string(tools[G.tool]) + "   /   " + to_string(G.m.size()) +
                    " faces";
         else
@@ -1125,6 +1220,158 @@ void test() {
     if (!(b))                                                                  \
       throw runtime_error(string("Failed: ") + #b);                            \
   } while (false)
+  {
+    auto dir = fs::temp_directory_path() /
+               ("re-studio-" + to_string(random_device{}()));
+    verify(fs::create_directory(dir));
+    auto path = dir / "book.recolor";
+    {
+      Harmony p;
+      for (int rule = 0; rule < int(size(Harmony::rules)); rule++)
+        for (int n : {1, 2, 7, 128}) {
+          p.rule = rule;
+          p.count = n;
+          p.generate();
+          verify(p.colors.size() == n);
+          for (auto c : p.colors)
+            for (float x : c)
+              verify(x >= 0 && x <= 1);
+        }
+      p.count = 5;
+      p.rule = 3;
+      p.generate();
+      auto root = p.colors[0];
+      p.pins[1] = 1;
+      auto pin = p.colors[1];
+      p.hue = .5;
+      p.generate();
+      verify(p.colors[0] != root && p.colors[1] == pin);
+      auto ramp = p.ramp(pin);
+      verify(ramp[0][0] > pin[0] && ramp[4][0] < pin[0]);
+      Atlas temp;
+      temp.palette = p;
+      temp.cols[1] = 1;
+      temp.rows[1] = 1;
+      temp.cells[0].lock = true;
+      auto before = temp;
+      temp.mapPalette(false);
+      temp.randomize();
+      for (int k = 0; k < int(temp.cells.size()); k++) {
+        if (temp.locked(k))
+          verify(temp.cells[k].base == before.cells[k].base);
+        else
+          verify(find(p.colors.begin(), p.colors.end(), temp.cells[k].base) !=
+                 p.colors.end());
+      }
+      auto lib = (dir / "Palettes.json").u8string();
+      writePalettes(lib, {p});
+      auto list = readPalettes(lib);
+      verify(list.size() == 1 && list[0].colors == p.colors &&
+             list[0].pins == p.pins);
+      book.palettes = list;
+      A.palette = p;
+      saveFile(path.u8string(), 4, A, G, 0);
+      book = Book{};
+      A = Atlas{};
+      openFile(path.u8string(), A, G, "");
+      verify(A.palette.fixed && A.palette.colors == p.colors &&
+             book.palettes.size() == 1);
+      book = Book{};
+      A = Atlas{};
+    }
+    auto orig = A;
+    auto &cell = A.cells[0];
+    cell.tile = true;
+    cell.gutter = 2;
+    cell.mode = 5;
+    cell.stops = {{.1f, {1, 0, 0}}, {.8f, {0, 1, 0}}};
+    book.library.push_back(cell);
+    auto pixels = A.render(360, 180);
+    verify(pixels[0] == pixels[29] && pixels[0] == pixels[29 * 360]);
+    book.sheets.push_back(Atlas{});
+    book.names.push_back("Second");
+    switchSheet(1);
+    A.seed = 123;
+    A.style = 7;
+    A.randomize();
+    auto colors = A.render(120, 60);
+    A.randomize();
+    verify(colors == A.render(120, 60));
+    book.parts.push_back({"Plane", primitive(2, 1), 1});
+    selectPart(1);
+    saveFile(path.u8string(), 4, A, G, 0);
+    book = Book{};
+    openFile(path.u8string(), A, G, "");
+    verify(book.page == 1 && book.object == 1 && A.seed == 123 &&
+           book.library.size() == 1 && G.m.size() == 1);
+    switchSheet(0);
+    verify(A.render(360, 180) == pixels);
+    selectPart(0);
+    verify(G.m.size() == 54);
+    G.m = primitive(2, 2);
+    scanUV();
+    verify(clashes.empty());
+    G.m.push_back(G.m[0]);
+    scanUV();
+    verify(clashes.size() == 2);
+    G.m = primitive(2, 2);
+    for (auto &v : G.m[1])
+      v.u += 1;
+    uv.clear();
+    for (int k = 0; k < 8; k++)
+      uv.sel.insert(k);
+    verify(stitch());
+    verify(abs(G.m[1][0].u - G.m[0][1].u) < 1e-6);
+    uv.all();
+    tileNumber = 1012;
+    packTile();
+    verify(G.m[0][0].u >= 1 && G.m[0][0].v <= 0);
+    tileNumber = 1001;
+    uv.clear();
+    clashes.clear();
+    G.m = primitive(2, 1);
+    levels = 2;
+    G.tool = 0;
+    verify(brushStamp(0, .2, .2) && G.m.size() == 16);
+    levels = 1;
+    auto a = toLab({.23f, .52f, .71f});
+    auto b = fromLab(a);
+    verify(abs(b[0] - .23f) < .0001);
+    float vertices[9] = {0, 0, 0, 1, 0, 0, 0, 1, 0};
+    ofstream(dir / "triangle.bin", ios::binary)
+        .write((char *)vertices, sizeof vertices);
+    ofstream(dir / "sample.gltf")
+        << R"({"asset":{"version":"2.0"},"buffers":[{"uri":"triangle.bin","byteLength":36}],"bufferViews":[{"buffer":0,"byteLength":36}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,1,0]}],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],"nodes":[{"mesh":0},{"mesh":0,"translation":[2,0,0]}],"scenes":[{"nodes":[0,1]}],"scene":0})";
+    auto parts = loadParts((dir / "sample.gltf").u8string());
+    verify(parts.size() == 2 && parts[0].mesh.size() == 1 &&
+           parts[1].mesh[0][0].x > 0);
+    ofstream(dir / "sample.fbx") << R"(; FBX 7.4.0 project file
+FBXHeaderExtension:  {
+ FBXVersion: 7400
+}
+Objects: {
+ Geometry: 1, "Geometry::Triangle", "Mesh" {
+  Vertices: *9 { a: 0,0,0,1,0,0,0,1,0 }
+  PolygonVertexIndex: *3 { a: 0,1,-3 }
+ }
+ Model: 2, "Model::Triangle", "Mesh" { Version: 232 }
+}
+Connections: {
+ C: "OO",1,2
+ C: "OO",2,0
+}
+)";
+    auto fbx = loadParts((dir / "sample.fbx").u8string());
+    verify(fbx.size() == 1 && fbx[0].mesh.size() == 1);
+    fs::remove_all(dir);
+    book = Book{};
+    A = orig;
+    G = Viewer{};
+    choose(18);
+    prior.clear();
+    later.clear();
+    redraw = true;
+  }
   refresh();
   verify((atlas[0] & 255) > (atlas.back() & 255));
   {
@@ -1551,7 +1798,13 @@ uint32_t nativePort(uint32_t op) noexcept {
           run = false;
         if (e.type == SDL_DROPFILE) {
           auto ext = fs::u8path(e.drop.file).extension().string();
-          if (ext == ".hdr" || ext == ".HDR") {
+          for (auto &c : ext)
+            c = tolower((unsigned char)c);
+          if (ext == ".obj" || ext == ".fbx" || ext == ".gltf" ||
+              ext == ".glb") {
+            changeMode(true);
+            objFile(false, e.drop.file);
+          } else if (ext == ".hdr" || ext == ".HDR") {
             try {
               dome.load(e.drop.file);
               changeMode(true);
@@ -1564,8 +1817,16 @@ uint32_t nativePort(uint32_t op) noexcept {
           SDL_free(e.drop.file);
         }
       }
-      if (testing && frame == 3)
+      if (testing && frame == 1) {
+        A.cells[anchor].stops = {{.18f, {1, .85f, .1f}},
+                                 {.72f, {.1f, .48f, .21f}}};
+        redraw = true;
+      }
+      if (testing && frame == 3) {
+        A.cells[anchor].stops.clear();
+        redraw = true;
         changeMode(true);
+      }
       ImGui_ImplSDLRenderer2_NewFrame();
       ImGui_ImplSDL2_NewFrame();
       // Inject pointer events through Dear ImGui, exercising the same hit
@@ -1859,6 +2120,43 @@ uint32_t nativePort(uint32_t op) noexcept {
             throw runtime_error("Rebound Column");
         }
       }
+      if (testing) {
+        if (frame == 182) {
+          changeMode(false);
+          paletteUI::request = true;
+          io.AddMousePosEvent(5, 5);
+        }
+        if (frame == 183) {
+          paletteUI::draft = Harmony{};
+          paletteUI::draft.generate();
+          io.AddMousePosEvent(paletteUI::wheelCenter.x + 88,
+                              paletteUI::wheelCenter.y);
+        }
+        if (frame == 184)
+          io.AddMouseButtonEvent(0, true);
+        if (frame == 185)
+          io.AddMousePosEvent(paletteUI::wheelCenter.x + 92,
+                              paletteUI::wheelCenter.y - 32);
+        if (frame == 186)
+          io.AddMouseButtonEvent(0, false);
+        if (frame == 187) {
+          if (abs(paletteUI::draft.hue - .947f) > .01f)
+            throw runtime_error("Palette drag failed");
+          for (int i = 0; i < 3; i++) {
+            paletteUI::scope = i;
+            paletteUI::draft.rule = i + 1;
+            paletteUI::draft.name = i == 0   ? "Royal dusk"
+                                    : i == 1 ? "Crown gold"
+                                             : "Studio rose";
+            paletteUI::draft.generate();
+            book.palettes.push_back(paletteUI::draft);
+          }
+          paletteUI::scope = 0;
+          paletteUI::draft.rule = 2;
+          paletteUI::draft.name = "Crimson garden";
+          paletteUI::draft.generate();
+        }
+      }
       I::NewFrame();
 
       return 1;
@@ -1879,12 +2177,13 @@ uint32_t nativePort(uint32_t op) noexcept {
       if (testing &&
           (frame == 2 || frame == 5 || frame == 22 || frame == 33 ||
            frame == 38 || frame == 53 || frame == 61 || frame == 72 ||
-           frame == 175 || frame == 76 || frame == 129 || frame == 151 ||
-           frame == 158 || frame == 145 || frame == 64)) {
+           frame == 189 || frame == 175 || frame == 76 || frame == 129 ||
+           frame == 151 || frame == 158 || frame == 145 || frame == 64)) {
         Image im(W * H);
         SDL_RenderReadPixels(renderer, nullptr, SDL_PIXELFORMAT_ABGR8888,
                              im.data(), W * 4);
-        imageFile(frame == 175   ? "Light.png"
+        imageFile(frame == 189   ? "Harmony.png"
+                  : frame == 175 ? "Light.png"
                   : frame == 151 ? "Notes.png"
                   : frame == 158 ? "Variations.png"
                   : frame == 145 ? "Files.png"
@@ -1902,7 +2201,7 @@ uint32_t nativePort(uint32_t op) noexcept {
                   0, im, W, H);
       }
       SDL_RenderPresent(renderer);
-      if (testing && ++frame > 181)
+      if (testing && ++frame > 189)
         run = false;
       SDL_Delay(5);
     }
@@ -1954,6 +2253,7 @@ uint32_t initializeStudio() {
     keyPath = recover + ".keys05";
     readKeys();
     readRecent();
+    paletteUI::loadLibrary();
     hideNotes = suppressed();
     showNotes = !hideNotes;
   }

@@ -1,6 +1,74 @@
-# RE Color Palette Gen 0.9.0 • Native desktop
+# RE Color Palette Gen 0.11.1
 
-Royal Entertainment
+## Palette Studio
+
+Open Atlas > Palette Studio or use the Palette menu. Drag the root on the wheel to change hue and saturation. Adjust Value separately, type a hex color or choose From cell. Set Colors from 1 to 128. The wheel markers and preview update together. Colors that differ only in brightness can share a marker.
+
+Choose from 24 schemes, including adjacent, complementary, triadic, split complementary, rectangular, square, compound, golden angle and custom arc. Extra colors in a fixed-size harmony cycle through lighter and darker variants. Warm, cool and achromatic schemes keep your original root.
+
+Click a swatch to edit its color. Editing a secondary swatch pins it. Pinned colors stay in place as the root moves. Capture row takes the base color of each column from the active row and pins the secondary colors. Unpin all restores the procedural scheme.
+
+## Devgan Chroma
+
+Jayansh Devgan's signature shading uses five tones of one hue. Bright highlight and highlight mix 48% and 25% white into each base color. Shadow and deep shadow mix 25% and 52% black. Adjust each slider independently within its tone pair. Turn Devgan Chroma off to apply flat colors.
+
+## Apply and randomize
+
+Apply to sheet replaces unlocked gradients and bypasses their modifier stacks. Ctrl+Z undoes the application. Locked rows, columns and cells keep their contents. Existing columns repeat the palette in order. Match columns to color count rebuilds the grid to fit the swatches when there are no locks and the dimensions allow it. This can remove excess columns and reset custom weights.
+
+Fix palette for Randomize restricts Randomize (Shift+R), seeded fills and Variations to the active palette. Each pass shuffles the base colors without replacement before repeating. With Devgan Chroma on, the derived ramp follows each base. The Fixed palette checkbox on the Atlas shelf switches this constraint on or off for the current sheet. Manual editing remains available.
+
+## Palette resources
+
+Name a palette, choose the destination and press Save palette. Click a saved entry to preview it. Apply to sheet commits it to the atlas. Use a new name to save a variation.
+
+- Project keeps the palette inside the .recolor file. Save the project to keep changes.
+- Library stores reusable palettes on this computer in Palettes.json in the app preferences folder.
+- Session keeps palettes across project changes until the app closes.
+
+A saved resource is a snapshot. Changing or removing it does not alter sheets that already use it. The active recipe travels with the sheet in a saved project.
+
+## Compatibility
+
+Extract the full ZIP. Windows x64 is unsigned. Linux x64 needs SDL2. The experimental Apple silicon build needs macOS 15 or later and is not notarized. Windows and macOS were cross-compiled without runtime tests on those systems. This update extends the native C++ editor and uses the existing Blood core for painting and seeded randomization.
+
+# RE Color Palette Gen 0.11.0
+
+This release combines the 0.10 atlas tools and 0.11 mesh and UV update.
+
+## Atlas sheets
+
+Open Atlas sheets above Color. Create, duplicate, rename and switch between up to 32 sheets. Save a .recolor project to keep them together. Normal image exports and Maps use the active sheet. Export sheets as UDIM PNG writes Royal.1001.png, Royal.1002.png and so on in sheet order. Choose a folder without matching files.
+
+Open Gradient stops to add up to 16 custom colors per cell. Drag the round handles or type a position. Use Per cell for independent ramps. Mirror tile repeats the gradient symmetrically on both axes. Cell gutter extends edge pixels into a protective border. A value of -1 inherits the atlas setting.
+
+Color studio adds HSV, HSL and OKLCH editing with sRGB clipping. Save cell preset stores the complete gradient and stack in a project swatch. Click to apply or right-click to remove. Modifier stacks now support bypass, copy, paste and clear.
+
+Generator adds square and split complementary harmonies, hue offset and ranges for saturation and value. Keep the seed to repeat a palette. Locked cells are skipped.
+
+## Mesh editing
+
+Use Mesh > Import or drop a file onto the editor. OBJ replaces the active mesh. FBX, glTF and GLB append static geometry as separate parts by material slot or primitive, normalized together to fit the viewport. Open Objects and slots to switch, clone or remove parts. Each part can preview clay, atlas or cell color. Render all uses one active atlas for the entire scene, including any existing primitives. Save OBJ exports the active edited part.
+
+Import supports up to 32,768 faces per file and 128 parts per project. Use triangulated uncompressed glTF with local buffers. Rigging, animation, embedded materials and textures are excluded. Set Meters/unit to account for import normalization before measuring density.
+
+Subdivide a face up to three levels. During bevel and extrusion, hold Shift for fine changes or Ctrl for 0.05 steps. Knife now has adjustable snap radius and angle increments.
+
+## UV analysis
+
+In UV Editor, expand UV analysis. Scan overlaps marks intersecting faces in red. Rescan after edits. A partial scan warning appears for unusually dense layouts. Density error compares faces with the target in px/m. Stretch compares edge scaling within each face.
+
+Select two neighboring islands and stitch one shared edge at a time. Use Pack into tile to move selected islands into UDIM 1001 through 1100. Select tile uses face centers. The UV canvas displays the current atlas on the chosen tile. This release does not automatically bind separate textures to each tile during rendering.
+
+## Compatibility
+
+Save a new copy of older projects before editing. Switching sheets clears atlas undo. Switching parts clears mesh undo. Use the current version to reopen updated projects.
+
+Extract the full ZIP. Windows x64 is unsigned. Linux x64 requires SDL2. The experimental Apple silicon build requires macOS 15 or later and is not notarized. Windows and macOS were cross-compiled and have not been runtime-tested on those systems.
+
+The native editor uses the existing Blood core for gradient evaluation, modifiers, geometry operations and rendering. This update extends the C++ editor and includes ufbx and cgltf.
+
+## Previous releases and build reference
 
 # RE Color Palette Gen 0.9.0
 

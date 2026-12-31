@@ -23,20 +23,38 @@ void applyConstrained(P offset, double scale) {
 
 #pragma once
 Texture checkerTexture;
-void objFile(bool save) {
+void objFile(bool save, string path = {}) {
   try {
-    string path;
-    if (save)
+    if (!path.empty()) {
+    } else if (save)
       path = pfd::save_file("Save mesh", "Royal.obj", {"Wavefront", "*.obj"})
                  .result();
     else {
-      auto list =
-          pfd::open_file("Import mesh", "", {"Wavefront", "*.obj"}).result();
+      auto list = pfd::open_file("Import mesh", "",
+                                 {"Static mesh", "*.obj *.fbx *.gltf *.glb"})
+                      .result();
       if (!list.empty())
         path = list.front();
     }
     if (path.empty())
       return;
+    auto ext = fs::u8path(path).extension().string();
+    for (auto &c : ext)
+      c = tolower((unsigned char)c);
+    if (!save && ext != ".obj") {
+      auto parts = loadParts(path);
+      if (parts.size() + book.parts.size() > 128)
+        throw runtime_error("Maximum 128 parts");
+      int start = book.parts.size();
+      book.parts.insert(book.parts.end(), make_move_iterator(parts.begin()),
+                        make_move_iterator(parts.end()));
+      selectPart(start);
+      G.tri = false;
+      allParts = false;
+      status = "Imported " + to_string(parts.size()) +
+               " slots. Open Objects and slots to switch.";
+      return;
+    }
     if (save) {
       ofstream o(fs::u8path(path));
       o << setprecision(11);
@@ -157,7 +175,7 @@ void uvShelf() {
   checkBox("Pixel snap", &uv.snap);
   checkBox("Checker", &uv.checker);
   I::Separator();
-  if (button("Load OBJ", false, -1))
+  if (button("Load mesh", false, -1))
     objFile(false);
   if (button("Save OBJ", false, -1))
     objFile(true);
@@ -165,6 +183,9 @@ void uvShelf() {
 }
 void uvPanel() {
   I::PushItemWidth(-100);
+  if (testing && frame == 37)
+    I::GetStateStorage()->SetBool(I::GetID("UV analysis"), true);
+  inspectTools();
   assignment();
   if (fold("Texel density")) {
     double td = uv.density();
@@ -325,6 +346,8 @@ void uvCanvas() {
   }
   float z = max(.00001f, min((w - 35) / A.w, (h - 48) / A.h) * uv.zoom);
   P dims = P(A.w, A.h) * z, base = pos + (P(w, h) - dims) * .5f + uv.offset;
+  P tileShift((tileNumber - 1001) % 10, -((tileNumber - 1001) / 10));
+  base -= tileShift * dims;
   auto xy = [&](V a) { return base + P(a.u, a.v) * dims; };
   d->PushClipRect(pos, pos + P(w, h), true);
   d->AddRectFilled(pos, pos + P(w, h), rgba(24, 24, 26));
@@ -333,15 +356,21 @@ void uvCanvas() {
     d->AddLine({l.x, pos.y}, {l.x, pos.y + h}, rgba(62, 62, 64));
     d->AddLine({pos.x, l.y}, {pos.x + w, l.y}, rgba(62, 62, 64));
   }
-  d->AddImage(uv.checker ? checkerTexture.id() : atlasTex.id(), base,
-              base + dims, {0, 0}, {1, 1}, rgba(182, 182, 190));
-  d->AddRect(base, base + dims, textCol);
+  auto originTile = base + tileShift * dims;
+  d->AddImage(uv.checker ? checkerTexture.id() : atlasTex.id(), originTile,
+              originTile + dims, {0, 0}, {1, 1}, rgba(182, 182, 190));
+  d->AddRect(originTile, originTile + dims, textCol);
+  d->AddText(originTile + P(4, 4), textCol, to_string(tileNumber).c_str());
   int hit = -1;
   float best = 100;
   for (int i = 0; i < int(G.m.size()); i++) {
     P pts[4];
     for (int k = 0; k < 4; k++)
       pts[k] = xy(G.m[i][k]);
+    if (auto col = uvHeat(i)) {
+      d->AddTriangleFilled(pts[0], pts[1], pts[2], col);
+      d->AddTriangleFilled(pts[0], pts[2], pts[3], col);
+    }
     if (uv.mode >= 2 && (inside(point, pts[0], pts[1], pts[2]) ||
                          inside(point, pts[0], pts[2], pts[3])))
       hit = i * 4;

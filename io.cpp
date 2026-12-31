@@ -3,15 +3,27 @@
 #include "monocypher.h"
 using J = nlohmann::json;
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Mod, id, amount, enabled)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Cell, base, hi, lo, stop, top, bottom, pivot,
-                                   angle, alpha, pos, rough, metal, glow, mode,
-                                   curve, steps, lock, reverse, extra, mods)
-NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Atlas, w, h, n, r, pad, seed, style, cells,
-                                   rows, cols, width, height)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Stop, at, rgb)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Cell, stops, gutter, tile,
+                                                bypass, base, hi, lo, stop, top,
+                                                bottom, pivot, angle, alpha,
+                                                pos, rough, metal, glow, mode,
+                                                curve, steps, lock, reverse,
+                                                extra, mods)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Harmony, name, rule, count, hue, saturation,
+                                   value, spread, fixed, devgan, light, dark,
+                                   peak, deep, colors, pins)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Atlas, palette, minSat, maxSat,
+                                                minVal, maxVal, hueShift, w, h,
+                                                n, r, pad, seed, style, cells,
+                                                rows, cols, width, height)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(V, x, y, z, u, v)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Viewer, m, material, shape, density, yaw,
                                    pitch, zoom, light, power, fill, rough,
                                    width, depth, wire, tri)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE(Part, name, mesh, material)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Book, palettes, sheets, names,
+                                                parts, page, object, library)
 void check(bool ok) {
   if (!ok)
     throw runtime_error("Invalid file or damaged project");
@@ -26,6 +38,39 @@ void writeData(string path, const Bytes &data) {
   if (!out)
     throw runtime_error("Cannot write output");
   fs::rename(tmp, f);
+}
+void validatePalette(const Harmony &p, bool allowEmpty = false) {
+  check(p.name.size() <= 80 && p.rule >= 0 &&
+        p.rule < int(size(Harmony::rules)) && p.count >= 1 && p.count <= 128 &&
+        p.hue >= 0 && p.hue <= 1 && p.value >= 0 && p.value <= 1 &&
+        p.saturation >= 0 && p.saturation <= 1 && p.spread >= 1 &&
+        p.spread <= 180 && p.light >= 0 && p.peak >= p.light && p.peak <= 100 &&
+        p.dark >= 0 && p.deep >= p.dark && p.deep <= 100);
+  check((p.colors.size() == p.count || (allowEmpty && p.colors.empty())) &&
+        p.pins.size() == p.colors.size());
+  for (auto c : p.colors)
+    for (auto x : c)
+      check(x >= 0 && x <= 1);
+}
+void validateBank(const vector<Harmony> &items) {
+  check(items.size() <= 256);
+  for (auto &p : items)
+    validatePalette(p);
+}
+vector<Harmony> readPalettes(string path) {
+  auto f = fs::u8path(path);
+  if (!fs::exists(f))
+    return {};
+  check(fs::file_size(f) < 8388608);
+  ifstream stream(f);
+  auto items = J::parse(stream).get<vector<Harmony>>();
+  validateBank(items);
+  return items;
+}
+void writePalettes(string path, const vector<Harmony> &items) {
+  validateBank(items);
+  auto data = J(items).dump();
+  writeData(path, Bytes(data.begin(), data.end()));
 }
 void imageFile(string path, int format, const Image &img, int w, int h) {
   Bytes bytes;
@@ -62,7 +107,11 @@ void saveFile(string path, int format, const Atlas &a, const Viewer &v,
     return;
   }
   Bytes out = {'R', 'E', 'N', 'A', 'T', '0', '0', '3'};
-  auto data = J::to_cbor(J{{"atlas", a}, {"preview", v}, {"rig", encodeRig()}});
+  Book other = book;
+  other.sheets.at(other.page) = Atlas{};
+  other.parts.at(other.object).mesh.clear();
+  auto data = J::to_cbor(
+      J{{"book", other}, {"atlas", a}, {"preview", v}, {"rig", encodeRig()}});
   out.insert(out.end(), data.begin(), data.end());
   check(out.size() < 67108864);
   writeData(path, out);
@@ -139,28 +188,41 @@ void openFile(string path, Atlas &a, Viewer &v, const char *pass) {
     return;
   }
   auto t = obj.at("atlas").get<Atlas>();
-  check(t.n >= 1 && t.n <= 128 && t.r >= 1 && t.r <= 128 && t.n * t.r <= 8192 &&
-        t.w >= t.n && t.h >= t.r && t.w <= 16384 && t.h <= 16384 &&
-        int64_t(t.w) * t.h <= 33554432 && t.style >= 0 && t.style <= 5 &&
-        t.cells.size() == t.n * t.r && t.cols.size() == t.n &&
-        t.rows.size() == t.r && t.width.size() == t.n &&
-        t.height.size() == t.n * t.r && t.pad >= 0 && t.pad <= 512);
-  for (auto &vec : {t.width, t.height})
-    for (auto x : vec)
-      check(x >= .1 && x <= 50);
-  for (auto &c : t.cells) {
-    check(c.mode >= 0 && c.mode <= 5 && c.steps >= 2 && c.steps <= 16384 &&
-          c.mods.size() <= 128 && c.curve >= 0 && c.curve < 5 &&
-          abs(c.angle) <= 360);
-    for (auto z :
-         {c.top, c.bottom, c.pivot, c.alpha, c.pos, c.rough, c.metal, c.glow})
-      check(z >= 0 && z <= 1);
-    for (auto colors : {c.base, c.hi, c.lo, c.stop})
-      for (auto z : colors)
+  auto validate = [](const Atlas &t) {
+    validatePalette(t.palette, true);
+    check(t.n >= 1 && t.n <= 128 && t.r >= 1 && t.r <= 128 &&
+          t.n * t.r <= 8192 && t.w >= t.n && t.h >= t.r && t.w <= 16384 &&
+          t.h <= 16384 && int64_t(t.w) * t.h <= 33554432 && t.style >= 0 &&
+          t.style <= 7 && t.cells.size() == t.n * t.r && t.cols.size() == t.n &&
+          t.rows.size() == t.r && t.width.size() == t.n &&
+          t.height.size() == t.n * t.r && t.pad >= 0 && t.pad <= 512);
+    for (auto &vec : {t.width, t.height})
+      for (auto x : vec)
+        check(x >= .1 && x <= 50);
+    check(t.minSat >= 0 && t.minSat <= t.maxSat && t.maxSat <= 1 &&
+          t.minVal >= 0 && t.minVal <= t.maxVal && t.maxVal <= 1 &&
+          t.hueShift >= 0 && t.hueShift <= 360);
+    for (auto &c : t.cells) {
+      check(c.gutter >= -1 && c.gutter <= 512 && c.stops.size() <= 16);
+      for (auto &st : c.stops) {
+        check(st.at >= 0 && st.at <= 1);
+        for (auto f : st.rgb)
+          check(f >= 0 && f <= 1);
+      }
+      check(c.mode >= 0 && c.mode <= 5 && c.steps >= 2 && c.steps <= 16384 &&
+            c.mods.size() <= 128 && c.curve >= 0 && c.curve < 5 &&
+            abs(c.angle) <= 360);
+      for (auto z :
+           {c.top, c.bottom, c.pivot, c.alpha, c.pos, c.rough, c.metal, c.glow})
         check(z >= 0 && z <= 1);
-    for (auto &mod : c.mods)
-      check(mod.id >= 0 && mod.id < 8 && abs(mod.amount) <= 10);
-  }
+      for (auto colors : {c.base, c.hi, c.lo, c.stop})
+        for (auto z : colors)
+          check(z >= 0 && z <= 1);
+      for (auto &mod : c.mods)
+        check(mod.id >= 0 && mod.id < 8 && abs(mod.amount) <= 10);
+    }
+  };
+  validate(t);
   if (project) {
     Viewer g = obj.at("preview").get<Viewer>();
     check(g.m.size() <= 32768 && g.shape >= 0 && g.shape < 3 &&
@@ -169,9 +231,34 @@ void openFile(string path, Atlas &a, Viewer &v, const char *pass) {
     for (auto &q : g.m)
       for (auto &p : q)
         check(abs(p.x) < 100 && abs(p.y) < 100 && abs(p.z) < 100 &&
-              abs(p.u) < 10 && abs(p.v) < 10);
+              abs(p.u) <= 10 && abs(p.v) <= 10);
+    Book next;
+    if (obj.contains("book"))
+      next = obj.at("book").get<Book>();
+    check(next.sheets.size() <= 32 && next.page >= 0 &&
+          next.page < next.sheets.size() &&
+          next.names.size() == next.sheets.size() && next.parts.size() <= 128 &&
+          next.object >= 0 && next.object < next.parts.size() &&
+          next.library.size() <= 128);
+    validateBank(next.palettes);
+    for (auto &s : next.sheets)
+      validate(s);
+    for (auto &c : next.library) {
+      Atlas sample;
+      sample.cells[0] = c;
+      validate(sample);
+    }
+    for (auto &part : next.parts) {
+      check(part.material >= 0 && part.material < 3 &&
+            part.mesh.size() <= 32768);
+      for (auto &q : part.mesh)
+        for (auto &p : q)
+          check(abs(p.x) < 100 && abs(p.y) < 100 && abs(p.z) < 100 &&
+                abs(p.u) <= 10 && abs(p.v) <= 10);
+    }
     if (plain)
       decodeRig(obj.at("rig").get<string>());
+    book = move(next);
     v = move(g);
   }
   a = move(t);

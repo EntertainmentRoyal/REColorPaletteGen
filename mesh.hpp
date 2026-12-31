@@ -159,6 +159,10 @@ struct Viewer {
     double scale = min(w, h) * zoom, az = light * PI / 180;
     V sun = V{sin(az), .8, cos(az)}.unit(), half = (sun + V{0, 0, 1}).unit();
     auto sample = [&](double u, double v) {
+      if (u < 0 || u > 1)
+        u -= floor(u);
+      if (v < 0 || v > 1)
+        v -= floor(v);
       return tex[clamp(int(v * th), 0, th - 1) * tw +
                  clamp(int(u * tw), 0, tw - 1)];
     };
