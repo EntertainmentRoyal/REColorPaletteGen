@@ -88,3 +88,51 @@ test "projection orientation" {
     assert latitude(0.0,1.0,0.0)<0.001
     assert latitude(0.0,-1.0,0.0)>0.999
 }
+
+// Fit a group of complete faces within a pixel rectangle. Region contains
+// atlas dimensions, left, top, width, height, padding and uniform-fit flag.
+priv fn fit_axis(span:f64,inset:f64) -> f64 {
+    larger(0.0,span-1.0-2.0*inset)
+}
+@export("fit_region")
+pub fn fit_region(mut coords:[f64],bounds:[f64]) -> u32 {
+    if coords.len()<2 || coords.len()%2!=0 || bounds.len()<8 { return 0 }
+    let w=bounds[0]
+    let h=bounds[1]
+    if w<1.0 || h<1.0 || bounds[4]<1.0 || bounds[5]<1.0 { return 0 }
+    let low_u=coords[0]
+    let high_u=low_u
+    let low_v=coords[1]
+    let high_v=low_v
+    for i in 0..(coords.len()/2) {
+        low_u=smaller(low_u,coords[i*2])
+        high_u=larger(high_u,coords[i*2])
+        low_v=smaller(low_v,coords[i*2+1])
+        high_v=larger(high_v,coords[i*2+1])
+    }
+    let dx=(high_u-low_u)*w
+    let dy=(high_v-low_v)*h
+    let avail_x=fit_axis(bounds[4],bounds[6])
+    let avail_y=fit_axis(bounds[5],bounds[6])
+    if (dx>0.0 && avail_x==0.0) || (dy>0.0 && avail_y==0.0) { return 0 }
+    let sx=avail_x/larger(dx,0.00000001)
+    let sy=avail_y/larger(dy,0.00000001)
+    if bounds[7]>0.0 {
+        let uniform=smaller(sx,sy)
+        if dx>0.0 && dy>0.0 {
+            sx=uniform
+            sy=uniform
+        }
+    }
+    let center_u=(bounds[2]+bounds[4]*0.5)/w
+    let center_v=(bounds[3]+bounds[5]*0.5)/h
+    for i in 0..(coords.len()/2) {
+        coords[2*i]=center_u+(coords[2*i]-(low_u+high_u)*0.5)*sx
+        coords[2*i+1]=center_v+(coords[2*i+1]-(low_v+high_v)*0.5)*sy
+    }
+    1
+}
+test "keep texel centers inside the selected cell" {
+    assert fit_axis(64.0,2.0)==59.0
+    assert fit_axis(3.0,8.0)==0.0
+}

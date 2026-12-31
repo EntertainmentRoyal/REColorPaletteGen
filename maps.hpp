@@ -48,7 +48,7 @@ struct Output {
   char name[64] = "";
   int ch[4] = {};
   bool inv[4] = {};
-  bool enabled = true;
+  bool enabled = true, marked = false;
   int format = 0;
   Output(string n = "Mask", int r = 8, int g = 4, int b = 5, int a = 14)
       : ch{r, g, b, a} {
@@ -96,6 +96,112 @@ vector<Output> outputs;
 int activeMap = 0, solo = 0;
 char prefixName[80] = "Royal", folder[1024] = "";
 bool replaceMaps = false;
+
+struct MapState {
+  vector<Output> rows;
+  int focus;
+};
+MapState mapBefore;
+vector<MapState> mapPast, mapFuture;
+bool mapChanged(const vector<Output> &a, const vector<Output> &b) {
+  if (a.size() != b.size())
+    return true;
+  for (size_t i = 0; i < a.size(); i++) {
+    auto &l = a[i], &r = b[i];
+    if (l.routing() != r.routing() || strcmp(l.name, r.name) ||
+        l.enabled != r.enabled || l.format != r.format)
+      return true;
+  }
+  return false;
+}
+void mapCheckpoint() {
+  if (!mapBefore.rows.empty() && mapChanged(mapBefore.rows, outputs)) {
+    if (mapPast.size() == 64)
+      mapPast.erase(mapPast.begin());
+    mapPast.push_back(mapBefore);
+    mapFuture.clear();
+  }
+  mapBefore = {};
+}
+bool mapUndo(bool redo) {
+  if (!packing)
+    return false;
+  auto &from = redo ? mapFuture : mapPast;
+  auto &to = redo ? mapPast : mapFuture;
+  if (!from.empty()) {
+    to.push_back({outputs, activeMap});
+    outputs = from.back().rows;
+    activeMap = from.back().focus;
+    from.pop_back();
+    solo = 0;
+    status = redo ? "Map edit restored" : "Map edit undone";
+  } else
+    status = "No more map history";
+  return true;
+}
+void bulkEdit(int mode, int fmt, int slot, int src, bool inverse) {
+  int count = 0;
+  for (auto &o : outputs)
+    if (o.marked) {
+      ++count;
+      switch (mode) {
+      case 0:
+        o.format = fmt;
+        break;
+      case 1:
+        o.ch[slot] = src;
+        o.inv[slot] = inverse;
+        break;
+      case 2:
+        o.inv[slot] = !o.inv[slot];
+        break;
+      case 3:
+        o.enabled = true;
+        break;
+      case 4:
+        o.enabled = false;
+        break;
+      case 5:
+        o.ch[3] = 14;
+        o.inv[3] = false;
+        break;
+      }
+    }
+  status = "Updated " + to_string(count) + " outputs";
+}
+void batchTools() {
+  int count = count_if(outputs.begin(), outputs.end(),
+                       [](const Output &o) { return o.marked; });
+  I::Text("Bulk selection    %d / %zu", count, outputs.size());
+  if (I::Button("Select all"))
+    for (auto &o : outputs)
+      o.marked = true;
+  same();
+  if (I::Button("Clear"))
+    for (auto &o : outputs)
+      o.marked = false;
+  same();
+  if (I::Button("Reverse"))
+    for (auto &o : outputs)
+      o.marked = !o.marked;
+  static int mode = 0, fmt = 0, slot = 0, src = 4;
+  static bool inverse = false;
+  const char *ops[] = {"Set format",    "Assign source",  "Toggle invert",
+                       "Enable export", "Disable export", "White alpha"};
+  I::Combo("Action", &mode, ops, 6);
+  if (mode == 0)
+    I::Combo("File type", &fmt, formats, 3);
+  if (mode == 1 || mode == 2)
+    I::Combo("Channel", &slot, "R\0G\0B\0A\0");
+  if (mode == 1) {
+    I::Combo("Source", &src, sources, int(size(sources)));
+    I::Checkbox("Invert source", &inverse);
+  }
+  I::BeginDisabled(!count);
+  if (I::Button("Apply to selected", {-1, 28}))
+    bulkEdit(mode, fmt, slot, src, inverse);
+  I::EndDisabled();
+}
 void presetMaps(int k) {
   activeMap = solo = 0;
   outputs = {{"BaseColor", 0, 1, 2, 3}};
@@ -157,8 +263,8 @@ void profile(bool save) {
 string outputName(const Output &o) {
   return string(prefixName) + "_" + o.name + suffix[o.format];
 }
-void writeMaps() {
-  if (!fs::is_directory(fs::u8path(folder)))
+size_t checkMaps(bool disk) {
+  if (disk && !fs::is_directory(fs::u8path(folder)))
     throw runtime_error("Choose an output directory");
   set<string> names;
   for (auto &o : outputs)
@@ -167,22 +273,27 @@ void writeMaps() {
       if (!*o.name || n.find_first_of("/\\:*?\"<>|") != string::npos)
         throw runtime_error("Check file names");
       if (o.format == 2 && (o.ch[3] != 14 || o.inv[3]))
-        throw runtime_error("JPEG requires white alpha. Choose PNG or TGA.");
-      if (!replaceMaps && fs::exists(fs::u8path(folder) / fs::u8path(n)))
+        throw runtime_error(n + " needs white alpha. Use Bulk edit or PNG.");
+      if (disk && !replaceMaps &&
+          fs::exists(fs::u8path(folder) / fs::u8path(n)))
         throw runtime_error("File exists. Change prefix or enable overwrite.");
       for (char &c : n)
         c = tolower((unsigned char)c);
       if (!names.insert(n).second)
-        throw runtime_error("Duplicate output name");
+        throw runtime_error("Duplicate output name - " + n);
     }
   if (names.empty())
     throw runtime_error("Enable at least one map");
+  return names.size();
+}
+void writeMaps() {
+  auto count = checkMaps(true);
   auto base = A.render(A.w, A.h), mask = A.render(A.w, A.h, 5);
   for (auto &o : outputs)
     if (o.enabled)
       imageFile((fs::u8path(folder) / fs::u8path(outputName(o))).u8string(),
                 o.format, compose(o, base, mask, A.w, A.h), A.w, A.h);
-  status = "Wrote " + to_string(names.size()) + " maps to " + folder;
+  status = "Wrote " + to_string(count) + " maps to " + folder;
 }
 void mapShelf() {
   I::SeparatorText("Templates");
@@ -225,18 +336,38 @@ void mapPanel() {
     textField("Suffix", o.name, sizeof o.name);
     combo("Format", &o.format, formats, 3);
     checkBox("Include in batch", &o.enabled);
-    const char *labels[] = {"Red", "Green", "Blue", "Alpha"};
-    for (int j = 0; j < 4; j++) {
-      I::PushID(j);
-      I::SetNextItemWidth(159);
-      combo(labels[j], &o.ch[j], sources, int(size(sources)));
-      same();
-      I::Checkbox("Inv", &o.inv[j]);
-      I::PopID();
+    if (I::BeginTable("routing", 3, ImGuiTableFlags_SizingStretchProp)) {
+      I::TableSetupColumn("Slot", ImGuiTableColumnFlags_WidthFixed, 34);
+      I::TableSetupColumn("Source", ImGuiTableColumnFlags_WidthStretch);
+      I::TableSetupColumn("Invert", ImGuiTableColumnFlags_WidthFixed, 46);
+      I::TableHeadersRow();
+      for (int j = 0; j < 4; j++) {
+        I::PushID(j);
+        I::TableNextRow();
+        I::TableNextColumn();
+        I::AlignTextToFramePadding();
+        I::Text("%c", "RGBA"[j]);
+        I::TableNextColumn();
+        I::SetNextItemWidth(-1);
+        I::Combo("##source", &o.ch[j], sources, int(size(sources)));
+        I::TableNextColumn();
+        I::SetCursorPosX(I::GetCursorPosX() + 7);
+        I::Checkbox("##invert", &o.inv[j]);
+        I::PopID();
+      }
+      I::EndTable();
     }
     if (o.format == 2)
       I::TextWrapped("Lossy RGB only. Set Alpha to White.");
     I::TextWrapped("%s", outputName(o).c_str());
+  }
+  if (fold("Bulk edit"))
+    batchTools();
+  try {
+    auto n = checkMaps(false);
+    I::TextColored({.56f, .85f, .52f, 1}, "%zu ready for export", n);
+  } catch (exception &e) {
+    I::TextWrapped("%s", e.what());
   }
   if (fold("Destination")) {
     textField("Prefix", prefixName, sizeof prefixName);
@@ -257,6 +388,28 @@ void mapPanel() {
   }
   I::PopItemWidth();
 }
+struct MapDrop {
+  int src, count, inv;
+};
+bool assignChannels(Output &out, MapDrop drop, int dest) {
+  auto r = out.routing();
+  if (!assign_map(r.data(), 8, drop.src, drop.count > 1 ? 0 : dest, drop.count,
+                  drop.inv))
+    return false;
+  for (int i = 0; i < 4; i++) {
+    out.ch[i] = r[i];
+    out.inv[i] = r[4 + i] != 0;
+  }
+  return true;
+}
+P dragStart, dragEnd;
+void sendMap(MapDrop d, const char *label) {
+  if (I::BeginDragDropSource()) {
+    I::SetDragDropPayload("RE_CHANNEL", &d, sizeof d);
+    I::Text("%s%s", d.inv ? "1 - " : "", label);
+    I::EndDragDropSource();
+  }
+}
 void mapCanvas() {
   I::SeparatorText("Texture set");
   if (button("Add map") && outputs.size() < 32) {
@@ -275,26 +428,84 @@ void mapCanvas() {
     outputs.erase(outputs.begin() + activeMap);
     activeMap = 0;
   }
-  if (I::BeginTable("channels", 6,
+
+  same();
+  if (I::Button("Up") && activeMap > 0) {
+    swap(outputs[activeMap], outputs[activeMap - 1]);
+    --activeMap;
+  }
+  same();
+  if (I::Button("Down") && activeMap + 1 < int(outputs.size())) {
+    swap(outputs[activeMap], outputs[activeMap + 1]);
+    ++activeMap;
+  }
+  same();
+  I::TextDisabled("%zu / 32", outputs.size());
+  float area = I::GetContentRegionAvail().y;
+  if (I::BeginTable("channels", 7,
                     ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY |
-                        ImGuiTableFlags_BordersInnerV,
-                    {0, 155})) {
-    I::TableSetupColumn("File", ImGuiTableColumnFlags_WidthStretch, 2);
-    for (auto t : {"R", "G", "B", "A", "Type"})
-      I::TableSetupColumn(t);
+                        ImGuiTableFlags_ScrollX | ImGuiTableFlags_BordersInnerV,
+                    {0, max(150.f, area * .60f)},
+                    max(620.f, I::GetContentRegionAvail().x - 15))) {
+    I::TableSetupColumn("Edit", ImGuiTableColumnFlags_WidthFixed, 36);
+    I::TableSetupColumn("Output", ImGuiTableColumnFlags_WidthStretch, 1.7f);
+    for (auto t : {"R    Red", "G    Green", "B    Blue", "A    Alpha"})
+      I::TableSetupColumn(t, ImGuiTableColumnFlags_WidthStretch, 1.15f);
+    I::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthFixed, 48);
     I::TableSetupScrollFreeze(0, 1);
     I::TableHeadersRow();
+    const C tint[] = {{.49, .19, .17, 1},
+                      {.14, .36, .24, 1},
+                      {.15, .28, .48, 1},
+                      {.31, .31, .34, 1}};
     for (int i = 0; i < int(outputs.size()); i++) {
       auto &o = outputs[i];
       I::PushID(i);
       I::TableNextRow();
       I::TableNextColumn();
-      if (I::Selectable(((o.enabled ? "" : "[off] ") + outputName(o)).c_str(),
-                        i == activeMap, ImGuiSelectableFlags_SpanAllColumns))
+      I::Checkbox("##bulk", &o.marked);
+      I::TableNextColumn();
+      I::Checkbox("##enabled", &o.enabled);
+      same();
+      if (I::Selectable(o.name, i == activeMap, 0, {0, 32}))
         activeMap = i;
       for (int j = 0; j < 4; j++) {
         I::TableNextColumn();
-        I::Text("%s%s", o.inv[j] ? "~" : "", sources[o.ch[j]]);
+        I::PushID(j);
+        I::PushStyleColor(ImGuiCol_Button, tint[j]);
+        string label = string(o.inv[j] ? "~ " : "") + sources[o.ch[j]];
+        if (I::Button(label.c_str(), {-1, 32})) {
+          activeMap = i;
+          solo = j + 1;
+        }
+        I::PopStyleColor();
+        if (i == 0 && j == 1)
+          dragEnd = (I::GetItemRectMin() + I::GetItemRectMax()) * .5f;
+        sendMap({o.ch[j], 1, int(o.inv[j])}, sources[o.ch[j]]);
+        if (I::BeginDragDropTarget()) {
+          if (auto pl = I::AcceptDragDropPayload("RE_CHANNEL")) {
+            auto d = *static_cast<const MapDrop *>(pl->Data);
+            if (assignChannels(o, d, j)) {
+              activeMap = i;
+              solo = 0;
+              status = "Updated " + outputName(o);
+            }
+          }
+          I::EndDragDropTarget();
+        }
+        if (I::BeginPopupContextItem("slot")) {
+          activeMap = i;
+          if (I::MenuItem("Invert", nullptr, o.inv[j]))
+            o.inv[j] = !o.inv[j];
+          if (I::MenuItem("Reset"))
+            assignChannels(o, {j == 3 ? 14 : 13, 1, 0}, j);
+          I::Separator();
+          for (int k = 0; k < int(size(sources)); k++)
+            if (I::MenuItem(sources[k], nullptr, o.ch[j] == k))
+              assignChannels(o, {k, 1, 0}, j);
+          I::EndPopup();
+        }
+        I::PopID();
       }
       I::TableNextColumn();
       I::TextDisabled("%s", formats[o.format]);
@@ -302,11 +513,43 @@ void mapCanvas() {
     }
     I::EndTable();
   }
+  float panel = I::GetContentRegionAvail().x;
+  I::BeginChild("inputs", {max(180.f, panel * .67f), 0});
+  I::SeparatorText("Drag a source onto a channel");
+  int cols = max(2, int(I::GetContentRegionAvail().x / 98));
+  float width =
+      (I::GetContentRegionAvail().x + I::GetStyle().ItemSpacing.x) / cols -
+      I::GetStyle().ItemSpacing.x;
+  int item = 0;
+  auto tile = [&](const char *text, int src, int n) {
+    if (item++ % cols)
+      same();
+    if (n > 1)
+      I::PushStyleColor(ImGuiCol_Button, C(.46, .255, .09, 1));
+    I::Button(text, {width, 26});
+    if (n > 1)
+      I::PopStyleColor();
+    if (src == 4)
+      dragStart = (I::GetItemRectMin() + I::GetItemRectMax()) * .5f;
+    sendMap({src, n, 0}, text);
+  };
+  tile("Base RGB", 0, 3);
+  tile("Normal RGB", 10, 3);
+  tile("Glow RGB", 16, 3);
+  tile("Custom RGBA", 19, 4);
+  for (int k : {4,  5,  8,  9,  7,  3,  6,  15, 0,  1,  2, 10,
+                11, 12, 16, 17, 18, 19, 20, 21, 22, 13, 14})
+    tile(sources[k], k, 1);
+  I::EndChild();
+  same();
+  I::BeginChild("mini preview", {0, 0});
+  I::SeparatorText(outputs[activeMap].name);
   const char *channels[] = {"RGB", "R", "G", "B", "A"};
   for (int i = 0; i < 5; i++) {
     if (i)
       same();
-    if (button(channels[i], solo == i, 48))
+    if (button(channels[i], solo == i,
+               max(18.f, (panel * .30f - 4 * I::GetStyle().ItemSpacing.x) / 5)))
       solo = i;
   }
   auto space = I::GetContentRegionAvail();
@@ -333,4 +576,5 @@ void mapCanvas() {
   specialTex.update(pixels, w, h);
   I::SetCursorPosX(I::GetCursorPosX() + max(0.f, (space.x - w) * .5f));
   I::Image(specialTex.id(), P(w, h));
+  I::EndChild();
 }

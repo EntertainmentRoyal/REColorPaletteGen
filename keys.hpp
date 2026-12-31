@@ -104,6 +104,9 @@ const KeyMap defaults = [] {
   m["UV Editor / Vertex snap"] = ImGuiKey_V;
   m["Render / Fixed camera"] = ImGuiKey_Keypad0;
   m["Render / Capture view"] = ImGuiMod_Ctrl | ImGuiKey_Keypad0;
+  m["UV Editor / Fit cell"] = ImGuiMod_Alt | ImGuiKey_1;
+  m["UV Editor / Fit column"] = ImGuiMod_Alt | ImGuiKey_2;
+  m["Atlas / Variations"] = ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_R;
   return m;
 }();
 KeyMap keys = defaults, legacyKeys;

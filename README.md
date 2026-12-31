@@ -1,7 +1,74 @@
-# RE Color Palette Gen 0.6.0 • Native review build
+# RE Color Palette Gen 0.9.0 • Native desktop
 
 Royal Entertainment
 
+# RE Color Palette Gen 0.9.0
+
+## Maps
+
+Open Maps with Ctrl+Shift+E. Tick Edit beside each row you want to change. The checkbox beside the output name controls export separately.
+
+Under Bulk edit, select a format, assign a source to one channel, toggle inversion, enable or disable export, or set white alpha for JPEG. Apply to selected edits only the marked outputs. Select all, Clear and Reverse change the selection.
+
+The Invert boxes now share a fixed column. Up and Down reorder the active output. Ctrl+Z and Ctrl+Y in Maps step through up to 64 output edits, including routing, formats, names, template changes and reordering. This history excludes imported images, folder settings and files already exported.
+
+The inspector checks output names, duplicates and JPEG alpha. Write maps also checks the destination and existing files before export.
+
+## World navigation
+
+Scroll over a model to zoom toward the pointer. Hold Shift for finer orbit, zoom and pan. Double-click the middle button to recenter and reset zoom. Alt + middle mouse orbits with an upright horizon and stops at the poles.
+
+## Lighting and cameras
+
+Add a point light or select a spot light in Render. With Show handles on, drag the red X, green Y or blue Z arrow to move along a world axis. Hold Ctrl for 0.1-unit snapping or Shift for precision. Drag the bulb for free movement. Directional lights use a direction handle because their position does not affect lighting.
+
+Camera lens adds 65, 45 and 25 degree presets, yaw, pitch, horizontal and vertical shift, reset and a thirds overlay. Guides and handles stay out of exported images. Capture view stores your free view as the fixed camera.
+
+## Compatibility
+
+Extract the full ZIP. Windows x64 is unsigned. Linux x64 needs SDL2. macOS requires Apple silicon and macOS 15+, with no Developer ID signing or notarization. Gatekeeper may block the experimental Mac build. Windows and Mac builds were cross-compiled and have not been run on those operating systems. This update uses the existing 0.8 Blood runtime and changes the native editor.
+# RE Color Palette Gen 0.8.0
+
+## Texture packing
+
+Open Maps with Ctrl+Shift+E. Pick a template or add an output. The texture-set table now takes about 60% of the available work area, with the input maps and compact preview below.
+
+- Drag a grayscale source or a single channel onto R, G, B or A.
+- Drag Base RGB, Normal RGB or Glow RGB onto a slot to replace the three color channels while keeping alpha. Custom RGBA replaces all four.
+- Drag a slot to another output to copy its routing and inversion. Right-click a slot to invert, reset or pick another source.
+- Click a channel to inspect it. Use 1–4 to isolate RGBA and 0 for RGB.
+- Check the outputs to export, choose a folder and use Write maps. JPEG requires white alpha. Use PNG or TGA for transparency.
+
+## Navigation
+
+Alt + middle mouse now orbits in the opposite direction on both axes in 3D Preview, the UV model pane and Render. Pan and Ctrl+Alt zoom are unchanged.
+
+## Desktop packages
+
+Extract the full archive before launching. Windows x64 is unsigned. Linux x64 requires SDL2 and was tested on Debian 13. The experimental macOS build targets Apple silicon on macOS 15 or later. It has no Developer ID signature or notarization and Gatekeeper may block it. The Windows and macOS builds were cross-compiled and have not been runtime-tested on those platforms.
+
+The Linux self-test exercises a mouse drag from Roughness to an output channel, group routing, inversion, preset loading, channel export and image readback.
+## Changes in 0.7.0
+
+Royal Entertainment • Windows x64 and Linux x64
+
+## Compare six palettes
+
+Open Palette > Variations in the Atlas workspace or press Ctrl+Shift+R. Click a preview to apply it, choose Six more to compare another set, or cancel to keep your current atlas. Locked colors stay in place. Undo restores the previous palette.
+
+## Fit UVs to a swatch
+
+Select an atlas color, switch to UV Editor with F3, and select faces or an island. In Atlas assignment, choose Use atlas selection or enter a column and row. Alt+1 fits the selection into one cell. Alt+2 uses the full column. The editor fits the selected faces together, including complete faces touched by selected edges or vertices.
+
+Keep proportions preserves the shape in texture pixels. Turn it off to fill both axes. The inset is measured from the region edge in pixels, with an extra half pixel for texel centers. Very small regions may require a smaller inset. Ctrl+Z undoes the UV change.
+
+## Menus and startup
+
+Files, Edit, View, Palette, Mesh and Help now share an in-window desktop menu bar. Help > Release notes reopens the startup dialog. Check Don't show again for this version to hide it until the next release. Uncheck it to restore the dialog.
+
+## Installation and testing
+
+Extract the entire ZIP. On Windows run RE-Atlas.exe with both DLLs alongside it. The build is unsigned and was cross-compiled without a Windows runtime test. On Linux run ./RE-Atlas with librecore.so and the SDL2 runtime. Built on Debian 13. Use Zenity or KDialog for Linux file dialogs. The Blood core tests and Linux desktop self-test passed.
 Extract the entire archive. On Windows x64, launch RE-Atlas.exe beside recore.dll and SDL2.dll. The build is unsigned. On Linux x64 use ./RE-Atlas beside librecore.so with the SDL2 runtime installed. This build was linked on Debian 13. Linux file dialogs use Zenity or KDialog. Files can also be dropped on the window. No web runtime is used.
 
 ## Files and direct entry

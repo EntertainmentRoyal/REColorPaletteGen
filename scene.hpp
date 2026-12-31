@@ -46,6 +46,7 @@ struct Camera {
 };
 struct Stage {
   Camera camera;
+  bool guides = false;
   bool fixed = false, inset = true, handles = true;
   float fov = 45, distance = 5.2;
   vector<Lamp> lights = {{true, -42, 38, 1.2, {1, .89, .76}},
@@ -402,7 +403,8 @@ void renderShelf() {
     G.pitch = -.33;
     G.yaw = -.49;
   }
-  I::TextWrapped("Orbit with Alt + MMB. Drag MMB to frame. Scroll to zoom.");
+  I::TextWrapped(
+      "Alt + MMB orbits. Shift slows navigation. Double MMB recenters.");
 }
 void renderPanel() {
   auto &s = stage;
@@ -425,6 +427,8 @@ void renderPanel() {
     colorEdit("Light color", l.tint);
     slideF("Power", &l.power, 0.f, 20.f);
     if (l.kind) {
+      I::TextWrapped(
+          "Drag X/Y/Z. Ctrl snaps to 0.1 units. Shift moves slowly.");
       I::DragFloat3("Position", l.pos, .03f, -500.f, 500.f, "%.2f");
       slideF("Range", &l.range, .1f, 100.f);
       if (button("Place at eye")) {
@@ -453,6 +457,34 @@ void renderPanel() {
     slideF("Specular", &l.specular, 0.f, 2.f);
   }
   if (fold("Camera lens")) {
+    Camera lens = s.fixed ? s.camera : captureCamera();
+    if (I::Button("Wide 65"))
+      lens.fov = 65;
+    same();
+    if (I::Button("Normal 45"))
+      lens.fov = 45;
+    same();
+    if (I::Button("Tele 25"))
+      lens.fov = 25;
+    float degrees[] = {float(lens.yaw * 180 / PI),
+                       float(lens.pitch * 180 / PI)};
+    if (I::DragFloat2("Yaw / pitch", degrees, .25f, -180, 180, "%.1f")) {
+      lens.yaw = remainder(degrees[0], 360.f) * PI / 180;
+      lens.pitch = clamp(degrees[1], -90.f, 90.f) * PI / 180;
+    }
+    float shift[] = {lens.x, lens.y};
+    if (I::DragFloat2("Shift X/Y", shift, .001f, -2, 2, "%.3f")) {
+      lens.x = shift[0];
+      lens.y = shift[1];
+    }
+    if (I::Button("Reset camera"))
+      lens = Camera{};
+    same();
+    I::Checkbox("Thirds", &s.guides);
+    if (s.fixed)
+      s.camera = lens;
+    else
+      restoreCamera(lens);
     slideF("FOV", s.fixed ? &s.camera.fov : &s.fov, 15.f, 110.f);
     slideF("Distance", s.fixed ? &s.camera.distance : &s.distance, .1f, 300.f);
     I::TextWrapped(
@@ -488,6 +520,7 @@ void renderPanel() {
   }
   I::PopItemWidth();
 }
+P lightTestPoint;
 void renderCanvas() {
   auto &s = stage;
   auto &io = I::GetIO();
@@ -505,18 +538,28 @@ void renderCanvas() {
                          ImGuiButtonFlags_MouseButtonLeft);
   bool over = I::IsItemHovered();
   if (!s.fixed) {
-    if (over)
-      s.distance = clamp(s.distance * powf(.88f, io.MouseWheel), .1f, 300.f);
+    float fine = io.KeyShift ? .2f : 1.f;
+    if (over && I::IsMouseDoubleClicked(2)) {
+      s.distance = 5.2f;
+      s.shiftX = s.shiftY = 0;
+    }
+    if (over && io.MouseWheel != 0) {
+      float old = s.distance;
+      s.distance = clamp(old * powf(.88f, io.MouseWheel * fine), .1f, 300.f);
+      P q = io.MousePos - p;
+      float dx = q.x / w - .5f, dy = q.y / h - .5f;
+      s.shiftX = dx - (dx - s.shiftX) * old / s.distance;
+      s.shiftY = dy - (dy - s.shiftY) * old / s.distance;
+    }
     if (I::IsItemActive() && io.MouseDown[2]) {
       if (io.KeyAlt && io.KeyCtrl)
-        s.distance =
-            clamp(s.distance * expf(io.MouseDelta.y * .012f), .1f, 300.f);
-      else if (io.KeyAlt) {
-        G.yaw -= io.MouseDelta.x * .009f;
-        G.pitch -= io.MouseDelta.y * .009f;
-      } else {
-        s.shiftX -= io.MouseDelta.x / w;
-        s.shiftY -= io.MouseDelta.y / h;
+        s.distance = clamp(s.distance * expf(io.MouseDelta.y * .012f * fine),
+                           .1f, 300.f);
+      else if (io.KeyAlt)
+        orbitWorld(io.MouseDelta, io.KeyShift);
+      else {
+        s.shiftX -= io.MouseDelta.x * fine / w;
+        s.shiftY -= io.MouseDelta.y * fine / h;
       }
     }
   }
@@ -532,6 +575,18 @@ void renderCanvas() {
                                             : rgba(56, 56, 57));
   d->AddImage(specialTex.id(), p, p + P(w, h));
   d->AddRect(p, p + P(w, h), rgba(109, 102, 94));
+  if (s.guides)
+    for (int i : {1, 2}) {
+      d->AddLine(p + P(w * i / 3.f, 0), p + P(w * i / 3.f, h),
+                 rgba(255, 255, 255, 105));
+      d->AddLine(p + P(0, h * i / 3.f), p + P(w, h * i / 3.f),
+                 rgba(255, 255, 255, 105));
+    }
+  static int axis = -1;
+  static float initial, scale;
+  static P direction, origin;
+  if (!io.MouseDown[0] || !s.handles)
+    axis = -1;
   static int drag = -1;
   if (!io.MouseDown[0])
     drag = -1;
@@ -546,12 +601,73 @@ void renderCanvas() {
       pt.x = clamp(pt.x, 19.f, max(19.f, w - 19.f));
       pt.y = clamp(pt.y, 19.f, max(19.f, h - 19.f));
       pt += p;
-      if (over && I::IsMouseClicked(0) && dist2(io.MousePos, pt) < 324) {
+      if (!l.kind && s.active == i) {
+        d->AddCircle(pt, 26, amber, 32, 1.5f);
+        d->AddLine(pt - P(35, 0), pt - P(17, 0), amber, 2);
+        d->AddLine(pt + P(17, 0), pt + P(35, 0), amber, 2);
+        d->AddLine(pt - P(0, 35), pt - P(0, 17), amber, 2);
+        d->AddLine(pt + P(0, 17), pt + P(0, 35), amber, 2);
+        if (over && I::IsMouseClicked(0) && dist2(io.MousePos, pt) < 35 * 35)
+          drag = i;
+      }
+      if (l.kind && s.active == i) {
+        const V basis[] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+        const unsigned colors[] = {rgba(255, 91, 78), rgba(94, 224, 132),
+                                   rgba(82, 168, 255)};
+        for (int k = 0; k < 3; k++) {
+          double depth = b.depth(world);
+          V v = basis[k], rel = world - b.eye;
+          double z = v.dot(b.forward) / depth;
+          P tangent = P(v.dot(b.right) - rel.dot(b.right) * z,
+                        -v.dot(b.up) + rel.dot(b.up) * z) *
+                      float(b.focal / depth);
+          float mag = sqrtf(tangent.x * tangent.x + tangent.y * tangent.y);
+          if (mag < .15f)
+            continue;
+          P dir = tangent * (1 / mag), normal(-dir.y, dir.x);
+          float len = 78;
+          if (pt.x + dir.x * 90 > p.x + w || pt.x + dir.x * 90 < p.x ||
+              pt.y + dir.y * 90 > p.y + h || pt.y + dir.y * 90 < p.y)
+            dir = dir * (-1);
+          P q = io.MousePos - pt;
+          float along = q.x * dir.x + q.y * dir.y;
+          bool hot = over && along >= 19 && along <= len + 10 &&
+                     fabs(q.x * normal.x + q.y * normal.y) < 9;
+          if (hot && I::IsMouseClicked(0) && axis < 0) {
+            axis = k;
+            drag = i;
+            initial = l.pos[k];
+            scale = 1 / mag;
+            direction = tangent * (1 / mag);
+            origin = io.MousePos;
+          }
+          auto color = axis == k || hot ? amber : colors[k];
+          P tip = pt + dir * len;
+          if (k == 0)
+            lightTestPoint = pt + dir * 55;
+          d->AddLine(pt + dir * 18, tip, color, hot ? 5 : 3);
+          d->AddTriangleFilled(tip, tip - dir * 13 + normal * 6,
+                               tip - dir * 13 - normal * 6, color);
+          d->AddText(tip + dir * 10 - P(4, 8), color,
+                     k == 0   ? "X"
+                     : k == 1 ? "Y"
+                              : "Z");
+        }
+      }
+      if (axis < 0 && over && I::IsMouseClicked(0) &&
+          dist2(io.MousePos, pt) < 324) {
         s.active = i;
         drag = i;
       }
       if (drag == i && I::IsItemActive() && I::IsMouseDragging(0)) {
-        if (!l.kind) {
+        if (axis >= 0 && l.kind) {
+          P q = io.MousePos - origin;
+          float val = initial + (q.x * direction.x + q.y * direction.y) *
+                                    scale * (io.KeyShift ? .2f : 1.f);
+          if (io.KeyCtrl)
+            val = roundf(val * 10) / 10;
+          l.pos[axis] = clamp(val, -500.f, 500.f);
+        } else if (!l.kind) {
           l.az = remainder(l.az - io.MouseDelta.x, 360.f);
           l.el = clamp(l.el + io.MouseDelta.y, -90.f, 90.f);
         } else {

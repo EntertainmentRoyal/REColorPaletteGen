@@ -23,7 +23,9 @@ extern "C" {
 #endif
 
 extern void adjust(uint8_t *pixels_ptr, size_t pixels_len, uint32_t kind, double f);
+extern uint32_t assign_map(uint8_t *slots_ptr, size_t slots_len, uint32_t source, uint32_t start, uint32_t count, uint32_t inverted);
 extern uint32_t atlas_run(uint64_t port);
+extern uint32_t fit_region(double *coords_ptr, size_t coords_len, const double *bounds_ptr, size_t bounds_len);
 extern uint32_t knife_event(double *trail_ptr, size_t trail_len, uint32_t count, uint32_t op, double x, double y);
 extern void paint(uint8_t *pixels_ptr, size_t pixels_len, const double *p_ptr, size_t p_len, uint32_t w, uint32_t h);
 extern void project_uv(const double *vertices_ptr, size_t vertices_len, double *coords_ptr, size_t coords_len, uint32_t mode, double hx, double hy, double hz);

@@ -165,6 +165,7 @@ void uvShelf() {
 }
 void uvPanel() {
   I::PushItemWidth(-100);
+  assignment();
   if (fold("Texel density")) {
     double td = uv.density();
     I::TextColored({1, .69, .22, 1}, "%.2f px/m   |   %.2f px/cm", td,
@@ -261,19 +262,36 @@ void uvPanel() {
   }
   I::PopItemWidth();
 }
+void orbitWorld(P delta, bool slow) {
+  float speed = slow ? .0018f : .009f;
+  G.yaw = remainder(G.yaw + delta.x * speed, float(2 * PI));
+  G.pitch = clamp(G.pitch + delta.y * speed, float(-PI * .5), float(PI * .5));
+}
 void navigate3(bool hover, bool active) {
   auto &io = I::GetIO();
-  if (hover)
-    G.zoom = clamp(G.zoom * powf(1.12f, io.MouseWheel), .05f, 1.5f);
+  float fine = io.KeyShift ? .2f : 1.f;
+  if (hover && I::IsMouseDoubleClicked(2)) {
+    G.zoom = .264f;
+    G.panX = G.panY = 0;
+    return;
+  }
+  if (hover && io.MouseWheel != 0) {
+    auto offset =
+        io.MousePos - (I::GetItemRectMin() + I::GetItemRectMax()) * .5f;
+    float old = G.zoom;
+    G.zoom = clamp(G.zoom * powf(1.12f, io.MouseWheel * fine), .05f, 1.5f);
+    G.panX = offset.x - (offset.x - G.panX) * G.zoom / old;
+    G.panY = offset.y - (offset.y - G.panY) * G.zoom / old;
+  }
   if (active && io.MouseDown[2]) {
     if (io.KeyAlt && io.KeyCtrl)
-      G.zoom = clamp(G.zoom * expf(-io.MouseDelta.y * .012f), .05f, 1.5f);
-    else if (io.KeyAlt) {
-      G.yaw -= io.MouseDelta.x * .009f;
-      G.pitch -= io.MouseDelta.y * .009f;
-    } else {
-      G.panX -= io.MouseDelta.x;
-      G.panY -= io.MouseDelta.y;
+      G.zoom =
+          clamp(G.zoom * expf(-io.MouseDelta.y * .012f * fine), .05f, 1.5f);
+    else if (io.KeyAlt)
+      orbitWorld(io.MouseDelta, io.KeyShift);
+    else {
+      G.panX -= io.MouseDelta.x * fine;
+      G.panY -= io.MouseDelta.y * fine;
     }
   }
 }

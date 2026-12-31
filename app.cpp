@@ -88,7 +88,10 @@ void record() {
     prior.erase(prior.begin());
   redraw = true;
 }
+bool mapUndo(bool);
 void undo(bool redo = false) {
+  if (mapUndo(redo))
+    return;
   if (is3) {
     G.undo(redo);
     held = -1;
@@ -233,6 +236,8 @@ bool fold(const char *label, bool on = true) {
     d->AddLine(p + P(x, 10), p + P(x, 20), textCol, 1.6);
   return active;
 }
+#include "assignment.hpp"
+#include "release.hpp"
 #include "uv_view.hpp"
 #include "maps.hpp"
 #include "scene.hpp"
@@ -356,7 +361,99 @@ void changeMode(bool m) {
              : "Select a column, row or swatch.";
 }
 void top() {
-  box("top", 0, 0, W, 48);
+  bool doOpen = fire == qualified("Open"),
+       doSave = fire == qualified("Save project"),
+       saveAs = fire == qualified("Save as");
+  string target;
+
+  if (I::BeginMainMenuBar()) {
+    menuHeight = int(I::GetWindowHeight());
+    bool opened = I::BeginMenu("Files");
+    if (testing)
+      testFiles = (I::GetItemRectMin() + I::GetItemRectMax()) * .5f;
+    if (opened) {
+      auto item = [](const char *label, string id) {
+        auto code = keys[qualified(id)];
+        bool pressed =
+            I::MenuItem(label, code ? binding(code).c_str() : nullptr);
+        hint(id);
+        if (!requestKey.empty())
+          I::CloseCurrentPopup();
+        return pressed && holding.empty();
+      };
+      if (item("Open...", "Open"))
+        doOpen = true;
+      if (I::BeginMenu("Open Recent", !recent.empty())) {
+        for (auto &path : recent) {
+          I::PushID(path.c_str());
+          if (I::MenuItem(fs::u8path(path).filename().u8string().c_str()))
+            target = path;
+          if (I::IsItemHovered())
+            I::SetTooltip("%s", path.c_str());
+          I::PopID();
+        }
+        I::Separator();
+        if (I::MenuItem("Clear list")) {
+          recent.clear();
+          storeRecent();
+        }
+        I::EndMenu();
+      }
+      I::Separator();
+      if (item("Save", "Save project"))
+        doSave = true;
+      if (item("Save As...", "Save as"))
+        saveAs = true;
+      I::Separator();
+      if (I::MenuItem("Exit"))
+        run = false;
+
+      I::EndMenu();
+    }
+    auto command = [](const char *name) {
+      auto id = qualified(name);
+      auto code = keys[id];
+      if (I::MenuItem(name, code ? binding(code).c_str() : nullptr))
+        fire = id;
+    };
+    if (I::BeginMenu("Edit")) {
+      command("Undo");
+      command("Redo");
+      I::EndMenu();
+    }
+    if (I::BeginMenu("View")) {
+      for (auto name : {"Atlas", "3D Preview", "UV Editor", "Render", "Maps",
+                        "Fit", "Float"})
+        command(name);
+      I::EndMenu();
+    }
+    if (I::BeginMenu("Palette", !is3 && !packing)) {
+      if (I::MenuItem("Variations"))
+        gallery = true;
+      command("Randomize");
+      if (I::MenuItem("Export atlas..."))
+        file(true, fmt);
+      I::EndMenu();
+    }
+    if (I::BeginMenu("Mesh")) {
+      if (I::MenuItem("Import OBJ..."))
+        objFile(false);
+      if (I::MenuItem("Save OBJ..."))
+        objFile(true);
+      I::EndMenu();
+    }
+    if (I::BeginMenu("Help")) {
+      if (I::MenuItem("Release notes"))
+        showNotes = true;
+      if (I::MenuItem("Shortcuts"))
+        listKeys = true;
+      I::EndMenu();
+    }
+    I::SetCursorPosX(W - 151);
+    I::TextColored({1, .65, .22, 1}, "RE ATLAS    %s", version);
+    I::EndMainMenuBar();
+  }
+  box("top", 0, menuHeight, W, 48);
   auto d = I::GetWindowDrawList();
   P p = I::GetCursorScreenPos();
   p.y += 5;
@@ -371,52 +468,6 @@ void top() {
   if (W > 1380 || ((is3 || packing) && W > 1220)) {
     I::TextUnformatted("RE  Color Palette Gen");
     same();
-  }
-  bool doOpen = fire == qualified("Open"),
-       doSave = fire == qualified("Save project"),
-       saveAs = fire == qualified("Save as");
-  string target;
-  if (button("Files"))
-    I::OpenPopup("File commands");
-  if (testing)
-    testFiles = (I::GetItemRectMin() + I::GetItemRectMax()) * .5f;
-  I::SetNextWindowPos({I::GetItemRectMin().x, I::GetItemRectMax().y + 4});
-  if (I::BeginPopup("File commands")) {
-    auto item = [](const char *label, string id) {
-      auto code = keys[qualified(id)];
-      bool pressed = I::MenuItem(label, code ? binding(code).c_str() : nullptr);
-      hint(id);
-      if (!requestKey.empty())
-        I::CloseCurrentPopup();
-      return pressed && holding.empty();
-    };
-    if (item("Open...", "Open"))
-      doOpen = true;
-    if (I::BeginMenu("Open Recent", !recent.empty())) {
-      for (auto &path : recent) {
-        I::PushID(path.c_str());
-        if (I::MenuItem(fs::u8path(path).filename().u8string().c_str()))
-          target = path;
-        if (I::IsItemHovered())
-          I::SetTooltip("%s", path.c_str());
-        I::PopID();
-      }
-      I::Separator();
-      if (I::MenuItem("Clear list")) {
-        recent.clear();
-        storeRecent();
-      }
-      I::EndMenu();
-    }
-    I::Separator();
-    if (item("Save", "Save project"))
-      doSave = true;
-    if (item("Save As...", "Save as"))
-      saveAs = true;
-    I::Separator();
-    if (I::MenuItem("Exit"))
-      run = false;
-    I::EndPopup();
   }
   if (doOpen || !target.empty())
     file(false, 0, false, target);
@@ -443,7 +494,6 @@ void top() {
     I::TextUnformatted(status.c_str());
     I::EndPopup();
   }
-  same();
   if (button("Undo"))
     undo();
   same();
@@ -501,6 +551,7 @@ void top() {
   }
   if (button("Keys", listKeys))
     listKeys = true;
+  releaseWindows();
   I::End();
 }
 void brushIcon(int index, P p) {
@@ -608,6 +659,8 @@ void left() {
       A.seed = random01(uint32_t(A.seed) + 1);
       A.randomize();
     }
+    if (button("Variations", false, -1))
+      gallery = true;
     checkBox("Grid", &wireGrid);
   }
 }
@@ -1010,12 +1063,14 @@ uint32_t beginWorkspace() {
   if (redraw)
     refresh();
   top();
+  if (packing)
+    mapBefore = {outputs, activeMap};
   if (isUV)
     uv.sync();
   return packing ? 4 : rendering ? 3 : isUV ? 2 : is3 ? 1 : 0;
 }
 void sideBar(uint32_t op) {
-  box("shelf", 0, 50, 147, H - 82);
+  box("shelf", 0, 50 + menuHeight, 147, H - 82 - menuHeight);
   try {
     if (op == 14)
       mapShelf();
@@ -1033,7 +1088,7 @@ void inspector(uint32_t op) {
     I::SetNextWindowSize({316, float(H - 150)}, ImGuiCond_Once);
     I::Begin("Tool properties", &floating);
   } else
-    box("inspector", W - 315, 50, 315, H - 82);
+    box("inspector", W - 315, 50 + menuHeight, 315, H - 82 - menuHeight);
   if (op == 24)
     mapPanel();
   else if (op == 23)
@@ -1045,10 +1100,12 @@ void inspector(uint32_t op) {
     refresh();
 }
 void viewport(uint32_t op) {
-  box("viewport", 149, 50, W - 151 - (floating ? 0 : 317), H - 82);
-  if (op == 34)
+  box("viewport", 149, 50 + menuHeight, W - 151 - (floating ? 0 : 317),
+      H - 82 - menuHeight);
+  if (op == 34) {
     mapCanvas();
-  else if (op == 33)
+    mapCheckpoint();
+  } else if (op == 33)
     renderCanvas();
   else
     center();
@@ -1129,8 +1186,32 @@ void test() {
       blocked = true;
     }
     verify(blocked);
+    packing = true;
+    mapBefore = {outputs, activeMap};
+    outputs[0].marked = outputs[2].marked = true;
+    bulkEdit(1, 0, 1, 9, true);
+    mapCheckpoint();
+    verify(outputs[0].ch[1] == 9 && outputs[2].inv[1] && outputs[1].ch[1] == 4);
+    undo();
+    verify(outputs[0].ch[1] == 1);
+    undo(true);
+    verify(outputs[0].ch[1] == 9);
+    undo();
+    mapPast.clear();
+    mapFuture.clear();
+    packing = false;
+    Output demo("test", 0, 1, 2, 3);
+    verify(assignChannels(demo, {10, 3, 0}, 2) && demo.ch[2] == 12 &&
+           demo.ch[3] == 3);
+    verify(assignChannels(demo, {4, 1, 1}, 0) && demo.inv[0] &&
+           demo.ch[0] == 4);
+    verify(!assignChannels(demo, {22, 3, 0}, 0) && demo.ch[0] == 4);
+    verify(assignChannels(demo, {19, 4, 0}, 1) && demo.ch[3] == 22 &&
+           !demo.inv[0]);
     auto old = recover;
     recover = here("prefs");
+    verify(!suppressed() && rememberNotes(true) && suppressed() &&
+           rememberNotes(false) && !suppressed());
     stage.lights[0].power = 3.25;
     rigProfile(true);
     stage.lights[0].power = 0;
@@ -1236,6 +1317,18 @@ void test() {
     verify(dist2(origin, camera.screen(camera.right - camera.forward)) >
            dist2(origin, camera.screen(camera.right + camera.forward)));
 
+    uv.all();
+    verify(fitSelection(0, false, true, 1));
+    auto region = A.rects(A.w, A.h)[0];
+    for (auto &q : G.m)
+      for (auto &v : q)
+        verify(v.u > 0 && v.v > 0 && v.u * A.w < region.w &&
+               v.v * A.h < region.h);
+    G.undo(false);
+    verify(fitSelection(0, true, false, 1));
+    G.undo(false);
+    uv.clear();
+    verify(!fitSelection(0, false, true, 1));
     uv.all();
     for (int kind : {4, 5, 6, 7}) {
       uv.project(kind);
@@ -1513,6 +1606,64 @@ uint32_t nativePort(uint32_t op) noexcept {
         }
       }
       if (testing && frame >= 30) {
+        if (frame == 160 || frame == 161)
+          io.AddKeyEvent(ImGuiKey_Escape, frame == 160);
+        if (frame == 163) {
+          changeMode(false);
+          packing = true;
+          presetMaps(0);
+        }
+        if (frame == 165)
+          io.AddMousePosEvent(dragStart.x, dragStart.y);
+        if (frame == 166)
+          io.AddMouseButtonEvent(0, true);
+        if (frame == 167)
+          io.AddMousePosEvent(dragStart.x + 14, dragStart.y);
+        if (frame == 168)
+          io.AddMousePosEvent(dragEnd.x, dragEnd.y);
+        if (frame == 170)
+          io.AddMouseButtonEvent(0, false);
+        if (frame == 172 && outputs[0].ch[1] != 4)
+          throw runtime_error("Drag and drop packing failed");
+        if (frame == 172) {
+          undo();
+          if (outputs[0].ch[1] != 1)
+            throw runtime_error("Undo drop failed");
+          undo(true);
+          if (outputs[0].ch[1] != 4)
+            throw runtime_error("Redo drop failed");
+        }
+        static P gizmoStart;
+        if (frame == 174) {
+          changeMode(true);
+          rendering = true;
+          stage = Stage{};
+          restoreCamera(Camera{});
+          stage.lights[0].kind = 1;
+          stage.lights[0].pos[0] = -.9;
+          stage.lights[0].pos[1] = .8;
+          stage.lights[0].pos[2] = 1.5;
+          stage.guides = true;
+        }
+        if (frame == 176) {
+          gizmoStart = lightTestPoint;
+          io.AddMousePosEvent(gizmoStart.x, gizmoStart.y);
+        }
+        if (frame == 177)
+          io.AddMouseButtonEvent(0, true);
+        if (frame == 178)
+          io.AddMousePosEvent(gizmoStart.x + 28, gizmoStart.y);
+        if (frame == 180)
+          io.AddMouseButtonEvent(0, false);
+        if (frame == 181) {
+          auto &l = stage.lights[0];
+          if (l.pos[0] <= -.89f || l.pos[1] != .8f || l.pos[2] != 1.5f)
+            throw runtime_error("X handle failed");
+          float yaw = G.yaw;
+          orbitWorld({100, 900}, true);
+          if (abs(G.yaw - yaw - .18f) > .001 || G.pitch > 1.571f)
+            throw runtime_error("Precision orbit failed");
+        }
         if (frame == 77) {
           keys = defaults;
           io.AddMousePosEvent(10, 10);
@@ -1568,6 +1719,17 @@ uint32_t nativePort(uint32_t op) noexcept {
                                 to_string(A.cells[anchor].top));
           io.AddMousePosEvent(testFiles.x, testFiles.y);
         }
+        if (frame == 146 || frame == 153)
+          io.AddKeyEvent(ImGuiKey_Escape, true);
+        if (frame == 147 || frame == 154)
+          io.AddKeyEvent(ImGuiKey_Escape, false);
+        if (frame == 149)
+          showNotes = true;
+        if (frame == 156)
+          gallery = true;
+        if ((frame == 152 || frame == 159) &&
+            I::GetCurrentContext()->OpenPopupStack.empty())
+          throw runtime_error("Missing dialog");
         if (frame == 142)
           io.AddMouseButtonEvent(0, true);
         if (frame == 143)
@@ -1575,7 +1737,7 @@ uint32_t nativePort(uint32_t op) noexcept {
         if (frame == 145 && I::GetCurrentContext()->OpenPopupStack.empty())
           throw runtime_error("Files menu failed");
         if (frame == 128)
-          io.AddMousePosEvent(44, 188);
+          io.AddMousePosEvent(44, 188 + menuHeight);
         if (frame == 130 && hoverKey != binding(ImGuiKey_1))
           throw runtime_error("Missing hover shortcut");
         if (frame == 131)
@@ -1618,7 +1780,7 @@ uint32_t nativePort(uint32_t op) noexcept {
           G.wire = true;
         }
         if (frame == 31)
-          io.AddMousePosEvent(470, 85);
+          io.AddMousePosEvent(470, 100);
         if (frame == 32)
           io.AddMouseButtonEvent(0, true);
         if (frame == 33)
@@ -1655,7 +1817,7 @@ uint32_t nativePort(uint32_t op) noexcept {
             throw runtime_error("UV edge shortcut");
           changeMode(false);
           scope = 1;
-          io.AddMousePosEvent(44, 188);
+          io.AddMousePosEvent(44, 188 + menuHeight);
         }
         if (frame == 41) {
           io.AddKeyEvent(ImGuiMod_Ctrl, true);
@@ -1717,11 +1879,15 @@ uint32_t nativePort(uint32_t op) noexcept {
       if (testing &&
           (frame == 2 || frame == 5 || frame == 22 || frame == 33 ||
            frame == 38 || frame == 53 || frame == 61 || frame == 72 ||
-           frame == 76 || frame == 129 || frame == 145 || frame == 64)) {
+           frame == 175 || frame == 76 || frame == 129 || frame == 151 ||
+           frame == 158 || frame == 145 || frame == 64)) {
         Image im(W * H);
         SDL_RenderReadPixels(renderer, nullptr, SDL_PIXELFORMAT_ABGR8888,
                              im.data(), W * 4);
-        imageFile(frame == 145   ? "Files.png"
+        imageFile(frame == 175   ? "Light.png"
+                  : frame == 151 ? "Notes.png"
+                  : frame == 158 ? "Variations.png"
+                  : frame == 145 ? "Files.png"
                   : frame == 129 ? "Hover.png"
                   : frame == 72  ? "Render.png"
                   : frame == 76  ? "Maps.png"
@@ -1736,7 +1902,7 @@ uint32_t nativePort(uint32_t op) noexcept {
                   0, im, W, H);
       }
       SDL_RenderPresent(renderer);
-      if (testing && ++frame > 146)
+      if (testing && ++frame > 181)
         run = false;
       SDL_Delay(5);
     }
@@ -1788,6 +1954,8 @@ uint32_t initializeStudio() {
     keyPath = recover + ".keys05";
     readKeys();
     readRecent();
+    hideNotes = suppressed();
+    showNotes = !hideNotes;
   }
   ImGui_ImplSDL2_InitForSDLRenderer(win, renderer);
   ImGui_ImplSDLRenderer2_Init(renderer);

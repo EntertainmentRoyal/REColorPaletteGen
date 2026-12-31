@@ -82,3 +82,15 @@ pub fn knife_event(mut trail:[f64],count:u32,op:u32,x:f64,y:f64) -> u32 {
     }
     count
 }
+
+// RGBA slots followed by four inversion flags. A group starts at its red channel.
+@export("assign_map")
+pub fn assign_map(mut slots: [u8], source: u32, start: u32, count: u32, inverted: u32) -> u32 {
+    if slots.len()<8 || start>=4 || count==0 || count>4 || start+count>4 || source>=23 || source+count>23 { return 0 }
+    for i in 0..count.to_u64() {
+        let k=start.to_u64()+i
+        slots[k]=(source.to_u64()+i).to_u8()
+        slots[k+4]=if inverted==0 {0u8} else {1u8}
+    }
+    1
+}
